@@ -111,7 +111,7 @@ function blockOverkillTemplate() {
 
 // Entrega una lista de recursos respetando los límites.
 // Devuelve solo lo que de verdad se añadió.
-function grantResources(owner, list) {
+export function grantResources(owner, list) {
 
     const gains = [];
 
@@ -543,7 +543,7 @@ function partnerAuraTemplate() {
 // Aplica estadísticas a una carta.
 // temporary: solo dura el combate (por ahora únicamente Ataque).
 // Aplica estadísticas a una carta. temporary: solo dura el combate.
-function boostCreature(target, stats, temporary = false) {
+export function boostCreature(target, stats, temporary = false) {
 
     const changes = {};
 
@@ -784,7 +784,7 @@ function preventDeathTemplate() {
     };
 }
 
-const BASIC_RESOURCES = ["wood", "stone", "hide", "metal", "polymer", "berry", "meat", "egg"];
+export const BASIC_RESOURCES = ["wood", "stone", "hide", "metal", "polymer", "berry", "meat", "egg"];
 
 // EVENTO: cada N rondas produce recursos extra al entregar la producción.
 // params: { resource, amount, every }

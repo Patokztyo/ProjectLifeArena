@@ -95,9 +95,9 @@ export function craftItem(player, craftingItem, slotIndex = null) {
 
       return {
         success: true,
-        message: replacedTool
-          ? `${craftingItem.name} fabricado. Reemplazaste ${replacedTool.name}.`
-          : `${craftingItem.name} fabricado y equipado en el Espacio de Domesticación.`
+        // message: replacedTool
+        //   ? `${craftingItem.name} fabricado. Reemplazaste ${replacedTool.name}.`
+        //   : `${craftingItem.name} fabricado y equipado en el Espacio de Domesticación.`
       };
     }
 
@@ -148,7 +148,7 @@ export function craftItem(player, craftingItem, slotIndex = null) {
 
       return {
         success: true,
-        message: `Fabricaste ${craftingItem.name}. Recibiste ${amountToAdd} unidades.`,
+        // message: `Fabricaste ${craftingItem.name}. Recibiste ${amountToAdd} unidades.`,
         quantityAdded: amountToAdd
       };
     }
@@ -156,7 +156,7 @@ export function craftItem(player, craftingItem, slotIndex = null) {
     default: {
       return {
         success: false,
-        message: "El tipo de objeto no es válido."
+        // message: "El tipo de objeto no es válido."
       };
     }
   }

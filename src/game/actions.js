@@ -6,8 +6,8 @@
 // o índice), porque los dos jugadores tienen un estado idéntico.
 
 import {
-    startTaming, continueTaming, placeTamedCreature, placeFirstCreature,
-    craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility
+    startTaming, continueTaming, placeTamedCreature, placeFirstCreature, placeTerrain,
+    craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility
 } from "./setupGame.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
@@ -75,6 +75,14 @@ export function applyAction(gameState, action) {
             break;
         }
 
+        case "placeTerrain":
+            result = placeTerrain(gameState, action.handIndex);
+            break;
+
+        case "activateUtility":
+            result = activateUtility(gameState, action.handIndex);
+            break;
+
         case "endTurn": {
             if (gameState.gameOver) {
                 return { ok: false, result: { gameOver: true, winner: gameState.winner } };
@@ -102,9 +110,13 @@ export function stateSummary(gameState) {
         round: gameState.roundNumber,
         current: gameState.currentPlayerIndex,
         over: gameState.gameOver,
+        terrain: gameState.terrain
+            ? [gameState.terrain.card.name, gameState.terrain.owner.id, gameState.terrain.card.actualDuration ?? null]
+            : null,
         players: gameState.players.map(player => ({
             health: player.health,
             resources: player.resources,
+            gasoline: player.gasoline ?? 0,
             hand: names(player.hand),
             deck: names(player.deck),
             graveyard: names(player.graveyard),

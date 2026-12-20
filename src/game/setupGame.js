@@ -5,7 +5,7 @@ import { loadCreatures } from "./creatures/loadCreatures";
 import { loadCraftingData } from "./tools/loadCraftingData";
 import { loadUtilities } from "./utilities/loadUtilities.js";
 import { setupInitialToolbelt } from "./setupToolbelt";
-import { addResource } from "./resources";
+import { addResource, hasEnoughResources, spendResources, GASOLINE_LIMIT } from "./resources";
 import { craftItem } from "./crafting";
 import { advanceTaming, clearTamingState } from "./taming";
 import { applyForm } from "./creatures/baseCreature.js";
@@ -15,6 +15,7 @@ import {
     refreshAuras, getTemporaryAttack, expireTemporaryBonuses, getReflectDamage,
     ignoresBattlefield, hasAbilityTemplate, blocksOverkill, getAbilityParams
 } from "./abilities";
+import { runUtilityEffects } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, clearStatuses, advanceStatuses } from "./statusEffects";
 import { random, setSeed } from "./random.js";
 
@@ -62,7 +63,7 @@ export async function gameStart({ seed = null, firstPlayerIndex: forcedFirst = n
         setupInitialToolbelt(player, items);
     }
 
-    // 5. Robar la mano inicial (con al menos una criatura común)
+    // 5. Robar la mano inicial (Con al menos 2 criatura comunes)
     for (const player of players) {
         drawOpeningHand(player);
     }
@@ -75,6 +76,8 @@ export async function gameStart({ seed = null, firstPlayerIndex: forcedFirst = n
         creatures: creatures,
         items: items,
         utilities: utilities,
+
+        terrain: null,
 
         // Jugador que inició originalmente la partida
         firstPlayerIndex: firstPlayerIndex,
@@ -158,11 +161,21 @@ export function drawCard(player) {
 }
 
 const OPENING_HAND_SIZE = 5;
+const OPENING_MIN_COMMONS = 2;
 
-// Robar la mano inicial. Si no contiene ninguna criatura común, regresar la mano al mazo, barajar y volver a robar
+// Criatura común: rareza 0 y que no sea carta de utilidad.
+const isCommonCreature = card => card.rarity === 0 && !card.isUtility;
+
+// Robar la mano inicial. Debe incluir al menos OPENING_MIN_COMMONS criaturas comunes;
+// si no, la mano vuelve al mazo, se baraja y se vuelve a robar.
 function drawOpeningHand(player) {
 
     const MAX_ATTEMPTS = 100;
+
+    // Si el mazo (por ser personalizado) tiene menos comunes de las pedidas,
+    // se pide solo lo que existe para no repetir intentos inútiles.
+    const commonsInDeck = player.deck.filter(isCommonCreature).length;
+    const required = Math.min(OPENING_MIN_COMMONS, commonsInDeck);
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
 
@@ -170,18 +183,18 @@ function drawOpeningHand(player) {
             drawCard(player);
         }
 
-        if (player.hand.some(card => card.rarity === 0 && !card.isUtility)) {
+        if (player.hand.filter(isCommonCreature).length >= required) {
             return;
         }
 
-        // Sin cartas comunes: devolver la mano al mazo y barajar
+        // Pocas comunes: devolver la mano al mazo y barajar
         player.deck.push(...player.hand);
         player.hand.length = 0;
         shuffle(player.deck);
     }
 
-    // Respaldo (no debería ocurrir con 18 comunes de 40)
-    console.warn(`No se encontró una mano con cartas comunes para el Jugador ${player.id}.`);
+    // Respaldo (no debería ocurrir con un mazo normal)
+    console.warn(`No se encontró una mano con ${required} cartas comunes para el Jugador ${player.id}.`);
 
     for (let i = 0; i < OPENING_HAND_SIZE; i++) {
         drawCard(player);
@@ -741,7 +754,7 @@ export function startTaming(gameState, handIndex) {
     const creature = player.hand[handIndex];
 
     if (creature.isUtility) {
-        return { success: false, message: "Las cartas de utilidad todavía no se pueden usar." };
+        return { success: false, message: "Esa carta de utilidad no se juega en esta zona." };
     }
 
     const result = advanceTaming(player, creature);
@@ -838,6 +851,155 @@ function getZoneName(zone) {
         : "a la Zona de Producción";
 }
 
+// Retira del tablero a las criaturas sin Salud (con las mismas reglas que el combate):
+// pueden evitar caer, dejan sus habilidades "al retirarse" y suman al Cementerio.
+function removeDefeatedCreatures(gameState, abilityEvents) {
+
+    const defeated = [];
+
+    for (const player of gameState.players) {
+        for (const zone of ["battlefield", "productionZone"]) {
+            for (let slot = 0; slot < player[zone].length; slot++) {
+
+                const creature = player[zone][slot];
+
+                if (!creature || Number(creature.health) > 0) {
+                    continue;
+                }
+
+                // ¿Evita caer?
+                const saved = triggerAbilities(creature, "onWouldDie", { gameState, owner: player });
+
+                if (saved.length > 0) {
+                    abilityEvents.push(...saved);
+                    continue;
+                }
+
+                player[zone][slot] = null;
+                abilityEvents.push(...sendToGraveyard(player, creature));
+
+                defeated.push({ playerId: player.id, creature, zone, slot, cause: "utility" });
+            }
+        }
+    }
+
+    return defeated;
+}
+
+// Activar un Consumible o un Evento desde la mano (gasta Combustible = costo).
+// No ocupa espacio: hace su efecto y se va directo al Cementerio de quien la activó.
+export function activateUtility(gameState, handIndex) {
+
+    const player = gameState.currentPlayer;
+
+    if (!player) {
+        return { success: false, message: "No hay un jugador activo." };
+    }
+
+    if (
+        !Number.isInteger(handIndex) ||
+        handIndex < 0 ||
+        handIndex >= player.hand.length
+    ) {
+        return { success: false, message: "La carta seleccionada no es válida." };
+    }
+
+    const card = player.hand[handIndex];
+
+    if (!card.isUtility || (card.type !== "Consumible" && card.type !== "Evento")) {
+        return { success: false, message: "Solo los Consumibles y los Eventos se activan así." };
+    }
+
+    const cost = Number(card.cost) || 0;
+    const gasoline = player.gasoline ?? 0;
+
+    if (gasoline < cost) {
+        return {
+            success: false,
+            message: `Necesitas ${cost} de Combustible para activar ${card.name} (tienes ${gasoline}).`
+        };
+    }
+
+    player.gasoline = gasoline - cost;
+    player.hand.splice(handIndex, 1);
+
+    // Efecto, y después las criaturas que se quedaron sin Salud.
+    const abilityEvents = runUtilityEffects(gameState, player, card);
+    const defeatedCreatures = removeDefeatedCreatures(gameState, abilityEvents);
+
+    card.actualDuration = card.duration;
+    player.graveyard.push(card);
+
+    return {
+        success: true,
+        activated: true,
+        utility: card,
+        abilityEvents,
+        defeatedCreatures,
+        message: `${card.name} se activó.`
+    };
+}
+
+// Colocar una carta de Terreno en el espacio compartido (gasta Combustible = costo).
+// Si ya había un Terreno, se reemplaza y va al Cementerio de quien lo colocó.
+export function placeTerrain(gameState, handIndex) {
+
+    const player = gameState.currentPlayer;
+
+    if (!player) {
+        return { success: false, message: "No hay un jugador activo." };
+    }
+
+    if (
+        !Number.isInteger(handIndex) ||
+        handIndex < 0 ||
+        handIndex >= player.hand.length
+    ) {
+        return { success: false, message: "La carta seleccionada no es válida." };
+    }
+
+    const card = player.hand[handIndex];
+
+    if (!card.isUtility || card.type !== "Terreno") {
+        return { success: false, message: "Solo las cartas de Terreno se colocan en ese espacio." };
+    }
+
+    const cost = Number(card.cost) || 0;
+    const gasoline = player.gasoline ?? 0;
+
+    if (gasoline < cost) {
+        return {
+            success: false,
+            message: `Necesitas ${cost} de Combustible para colocar ${card.name} (tienes ${gasoline}).`
+        };
+    }
+
+    player.gasoline = gasoline - cost;
+    player.hand.splice(handIndex, 1);
+
+    // El Terreno anterior (de quien sea) va al Cementerio de quien lo colocó.
+    const previous = gameState.terrain ?? null;
+
+    if (previous) {
+        previous.card.actualDuration = previous.card.duration;
+        previous.owner.graveyard.push(previous.card);
+    }
+
+    card.actualDuration = card.duration;
+    gameState.terrain = { card, owner: player };
+
+    return {
+        success: true,
+        placed: true,
+        utility: card,
+        replaced: previous?.card ?? null,
+        replacedOwner: previous?.owner ?? null,
+        message: previous
+            ? `${card.name} reemplazó a ${previous.card.name}.`
+            : `${card.name} entró al espacio de Terreno.`
+    };
+}
+
 // Colocar la primera criatura del jugador sin domesticarla.
 // Solo se permite con una criatura común.
 export function placeFirstCreature(gameState, handIndex, zone, slotIndex = null) {
@@ -866,7 +1028,7 @@ export function placeFirstCreature(gameState, handIndex, zone, slotIndex = null)
     const creature = player.hand[handIndex];
 
     if (creature.isUtility) {
-        return { success: false, message: "Las cartas de utilidad todavía no se pueden usar." };
+        return { success: false, message: "Esa carta de utilidad no se juega en esta zona." };
     }
 
     if (creature.rarity !== 0) {
@@ -895,7 +1057,7 @@ export function placeFirstCreature(gameState, handIndex, zone, slotIndex = null)
         zone,
         slotIndex: placedSlot,
         abilityEvents,
-        message: `${creature.name} entró ${getZoneName(zone)} sin necesidad de domesticarse.`
+        // message: `${creature.name} entró ${getZoneName(zone)} sin necesidad de domesticarse.`
     };
 }
 
@@ -2023,6 +2185,37 @@ function resolveRoundEndEffects(gameState) {
     return { abilityEvents, defeatedCreatures };
 }
 
+// Fin de ronda: el Terreno en juego pierde 1 de duración. Al llegar a 0 se va al
+// Cementerio de quien lo colocó y el espacio queda libre.
+function tickTerrain(gameState) {
+
+    const terrain = gameState.terrain;
+
+    if (!terrain) {
+        return null;
+    }
+
+    const { card, owner } = terrain;
+    const current = Number(card.actualDuration ?? card.duration);
+
+    // Sin duración numérica no caduca.
+    if (!Number.isFinite(current)) {
+        return null;
+    }
+
+    card.actualDuration = Math.max(0, current - 1);
+
+    const expired = card.actualDuration <= 0;
+
+    if (expired) {
+        card.actualDuration = card.duration;   // vuelve a su duración original en el Cementerio
+        owner.graveyard.push(card);
+        gameState.terrain = null;
+    }
+
+    return { card, owner, expired };
+}
+
 // Resolver todo lo que ocurre cuando ambos jugadores terminan un turno:
 // primero la producción (y el desgaste de herramientas) y después el combate.
 function resolveRoundEnd(gameState) {
@@ -2045,13 +2238,17 @@ function resolveRoundEnd(gameState) {
 
     const penalties = resolveCardLossPenalty(gameState, losses);
 
+    // El Terreno pierde 1 de duración al terminar el combate de la ronda.
+    const terrain = tickTerrain(gameState);
+
     gameState.roundNumber++;
 
     return {
         production,
         combatResult,
         roundEndResult,
-        penalties
+        penalties,
+        terrain
     };
 }
 
@@ -2166,6 +2363,37 @@ export function endPlayerTurn(gameState) {
     };
 }
 
+// El Combustible no es un recurso: al fabricarlo sube player.gasoline (la barra).
+const GASOLINE_ITEM = "Combustible";
+
+function craftGasoline(player, item) {
+
+    const current = player.gasoline ?? 0;
+
+    if (current >= GASOLINE_LIMIT) {
+        return { success: false, message: `Ya tienes el máximo de ${item.name}.` };
+    }
+
+    if (!hasEnoughResources(player, item.cost)) {
+        return { success: false, message: `No tienes suficientes recursos para fabricar ${item.name}.` };
+    }
+
+    spendResources(player, item.cost);
+
+    // Si la cantidad rebasa el límite, solo se suma lo que cabe.
+    const quantity = Number(item.quantity) || 1;
+    const added = Math.min(quantity, GASOLINE_LIMIT - current);
+
+    player.gasoline = current + added;
+
+    return {
+        success: true,
+        item,
+        amountAdded: added,
+        message: `Fabricaste ${added} de ${item.name}.`
+    };
+}
+
 // Fabricar un objeto durante el turno del jugador activo.
 export function craftPlayerItem(gameState, itemName, slotIndex = null) {
 
@@ -2189,6 +2417,10 @@ export function craftPlayerItem(gameState, itemName, slotIndex = null) {
             success: false,
             message: `No se encontró el objeto ${itemName}.`
         };
+    }
+
+    if (craftingItem.name === GASOLINE_ITEM) {
+        return craftGasoline(player, craftingItem);
     }
 
     // Delegar toda la lógica de fabricación.

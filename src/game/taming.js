@@ -100,7 +100,7 @@ export function applyTorpor(player, creature) {
     if (!tool) {
         return {
             success: false,
-            message: "Necesitas una herramienta en el Espacio de Domesticación para dormir a la criatura."
+            message: "Necesitas una herramienta en el Espacio de Domesticación para dormir a la criatura"
         };
     }
 
@@ -109,7 +109,7 @@ export function applyTorpor(player, creature) {
     if (torporPerUse <= 0) {
         return {
             success: false,
-            message: `${tool.name} no puede dormir criaturas.`
+            // message: `${tool.name} no puede dormir criaturas.`
         };
     }
 
@@ -317,8 +317,8 @@ export function advanceTaming(player, creature) {
         stage: "tamed",
         torpor,
         feeding,
-        message:
-            `${creature.name} comió ${feeding.amount} de ${feeding.foodName} y fue domesticado` +
-            `${spentText} Colócalo en el Campo de Batalla o en la Zona de Producción`
+        // message:
+        //     `${creature.name} comió ${feeding.amount} de ${feeding.foodName} y fue domesticado` +
+        //     `${spentText} Colócalo en el Campo de Batalla o en la Zona de Producción`
     };
 }

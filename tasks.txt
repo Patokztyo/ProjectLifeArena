@@ -1,5 +1,6 @@
 -Inventarse una mecánica para evitar trabas de gameplay relacionado a no tener recursos.
 -Añadir visual para la cantidad de cartas perdidas.
 -Seguir trabajando con Utilities.
+--Añadir el resto de efectos.
 
 -OPCIONAL: Añadir un event log con los message.

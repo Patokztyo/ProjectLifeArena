@@ -14,6 +14,8 @@ const VALIDATORS = {
     continueTaming: a => isIndex(a.tamingIndex, 2),
     placeTamed: a => isIndex(a.tamingIndex, 2) && isZone(a.zone) && isIndex(a.slotIndex, 3),
     placeFirst: a => isIndex(a.handIndex, 12) && isZone(a.zone) && isIndex(a.slotIndex, 3),
+    placeTerrain: a => isIndex(a.handIndex, 12),
+    activateUtility: a => isIndex(a.handIndex, 12),
     craft: a => typeof a.itemName === "string" && a.itemName.length > 0 && a.itemName.length <= 60 &&
         (a.slotIndex == null || isIndex(a.slotIndex, 3)),
     sacrifice: a => isPlace(a.carrier) && isPlace(a.target),

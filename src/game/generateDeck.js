@@ -18,26 +18,49 @@ import { random } from "./random.js";
 // };
 
 //48 criaturas
+// const rarityDistribution = {
+//     0: 18, // Común
+//     1: 12, // Poco Común
+//     2: 9,  // Raro
+//     3: 6,  // Épico
+//     4: 3   // Legendario
+// };
+
+// const raritySpeciesLimit = {
+//     0: 6, // Común
+//     1: 4, // Poco Común
+//     2: 3, // Raro
+//     3: 3, // Épico
+//     4: 3  // Legendario
+// };
+
+// const utilityDistribution = {
+//     "Terreno": 3,
+//     "Evento": 3,
+//     "Consumible": 6,
+// };
+
+//54 Criaturas
 const rarityDistribution = {
     0: 18, // Común
-    1: 12, // Poco Común
-    2: 9,  // Raro
+    1: 15, // Poco Común
+    2: 12,  // Raro
     3: 6,  // Épico
     4: 3   // Legendario
 };
 
 const raritySpeciesLimit = {
     0: 6, // Común
-    1: 4, // Poco Común
-    2: 3, // Raro
+    1: 5, // Poco Común
+    2: 4, // Raro
     3: 3, // Épico
     4: 3  // Legendario
 };
 
 const utilityDistribution = {
-    "Terreno": 3,
-    "Evento": 3,
-    "Consumible": 6,
+    "Terreno": 2,
+    "Evento": 2,
+    "Consumible": 2,
 };
 
 //60 criaturas

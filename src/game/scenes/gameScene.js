@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { RESOURCE_LIMITS, hasEnoughResources } from "../resources.js";
+import { RESOURCE_LIMITS, GASOLINE_LIMIT, hasEnoughResources } from "../resources.js";
 import {
     gameStart, craftPlayerItem, endPlayerTurn, startTaming, continueTaming,
     placeTamedCreature, placeFirstCreature, calculatePlayerDamage, getCreatureProduction,
@@ -31,6 +31,10 @@ const LANE_SPACING = 100;
 
 // X de un carril, según su posición en pantalla (0, 1 o 2 de izquierda a derecha).
 const laneX = displaySlot => LANE_CENTER_X + (displaySlot - 1) * LANE_SPACING;
+
+// Espacio compartido de Terreno: al centro, desplazado a la derecha.
+const TERRAIN_X = 1030;
+const TERRAIN_Y = 450;
 
 // Imagen y color de cada estado alterado.
 const STATUS_VISUALS = {
@@ -107,6 +111,7 @@ export class GameScene extends Phaser.Scene {
         this.load.image("Rifle Largo", "/assets/tools/LongneckRifle.png");
         this.load.image("Picana Eléctrica", "/assets/tools/ElectricProd.png");
         this.load.image("Espada", "/assets/tools/Sword.png");
+        this.load.image("Lanza Compuesta", "/assets/tools/Lanza Compuesta.png");
         this.load.image("Motosierra", "/assets/tools/Chainsaw.png");
         this.load.image("Taladro", "/assets/tools/Mining_Drill.png");
         this.load.image("Salud", "/assets/attributes/Health.png");
@@ -124,7 +129,7 @@ export class GameScene extends Phaser.Scene {
         this.load.image("Fondo Ovívoro", "/assets/backgrounds/Mountain.jpg");
         this.load.image("Fondo Herramienta", "/assets/backgrounds/WoodTable.jpg");
         this.load.image("Fondo Doma", "/assets/backgrounds/Experimental.jpg");
-        this.load.image("Fondo Consumible", "/assets/backgrounds/Kitchen.jpg");
+        this.load.image("Fondo Consumible", "/assets/backgrounds/Chemistry.jpeg");
         this.load.image("Tundra", "/assets/backgrounds/Tundra.jpg");
         this.load.image("Océano", "/assets/backgrounds/Océano.jpg");
         this.load.image("Pantano", "/assets/backgrounds/Pantano.jpg");
@@ -493,6 +498,11 @@ export class GameScene extends Phaser.Scene {
 
         if (action.type === "activate") {
             this.runActiveAbility(action, message);
+            return;
+        }
+
+        if (action.type === "activateUtility") {
+            this.activateUtility(action, message);
             return;
         }
 
@@ -1544,7 +1554,7 @@ export class GameScene extends Phaser.Scene {
             : this.drawCreatureCard(card, x, y);
     }
 
-    drawPlayerZonePanel(player, x, y, width, height, label, cards, cardType, visualKey, maxSlots, fixedSlots = false) {
+    drawPlayerZonePanel(player, x, y, width, height, label, cards, cardType, visualKey, maxSlots, fixedSlots = false, offsetX = 0) {
 
         if (player[visualKey]) {
             player[visualKey].destroy();
@@ -1581,8 +1591,8 @@ export class GameScene extends Phaser.Scene {
         const slotX = (index, total) => {
 
             if (!fixedSlots) {
-                // Compacto: centradas según cuántas hay.
-                return x + (index - (total - 1) / 2) * cardSpacing;
+                // Compacto: centradas según cuántas hay (con desplazamiento opcional).
+                return x + offsetX + (index - (total - 1) / 2) * cardSpacing;
             }
 
             // Fijo: el rival se ve en espejo, igual que su Campo de Batalla.
@@ -1591,7 +1601,7 @@ export class GameScene extends Phaser.Scene {
         };
 
         // Marcos de los espacios (solo en zonas de espacios fijos).
-        if (fixedSlots) {
+        if (fixedSlots || visualKey === "tamingSlotVisual") {
             for (let i = 0; i < maxSlots; i++) {
                 panel.add(
                     this.add.rectangle(slotX(i, maxSlots), y + 13, 62, 86, 0x343b4c, 0.35)
@@ -1659,6 +1669,7 @@ export class GameScene extends Phaser.Scene {
             3
         );
 
+        // Jugador 1 (herramienta a la izquierda).
         this.drawPlayerZonePanel(
             this.player1,
             1150, 635, 283, 130,
@@ -1666,7 +1677,9 @@ export class GameScene extends Phaser.Scene {
             this.player1.tamingSlot ? [this.player1.tamingSlot] : [],
             "item",
             "tamingSlotVisual",
-            1
+            1,
+            false,
+            -80
         );
 
         // Jugador 2.
@@ -1676,6 +1689,7 @@ export class GameScene extends Phaser.Scene {
             "creature", "productionZoneVisual", 3, true
         );
 
+        // Jugador 2 (en espejo: herramienta a la derecha).
         this.drawPlayerZonePanel(
             this.player2,
             450, 265, 283, 130,
@@ -1683,7 +1697,9 @@ export class GameScene extends Phaser.Scene {
             this.player2.tamingSlot ? [this.player2.tamingSlot] : [],
             "item",
             "tamingSlotVisual",
-            1
+            1,
+            false,
+            80
         );
 
         this.drawPlayerZonePanel(
@@ -1713,11 +1729,71 @@ export class GameScene extends Phaser.Scene {
 
         this.drawFreeCardReminder();
         this.drawActiveAbilityMarkers();
+
+        this.drawTerrainSlot();
+        this.refreshGraveyards();
     }
 
-    // Dibujar la criatura que se está domesticando junto al
-    // Espacio de Domesticación.
-    drawTamingTarget(player, x, y) {
+    // Espacio compartido de Terreno. La carta se ve girada hacia quien la colocó.
+    drawTerrainSlot() {
+
+        this.terrainVisual?.destroy();
+
+        const container = this.add.container(0, 0);
+        this.terrainVisual = container;
+
+        container.add([
+            this.add.rectangle(TERRAIN_X, TERRAIN_Y, 62, 86, 0x343b4c, 0.35)
+                .setStrokeStyle(1, 0x78839c, 0.5),
+            this.add.text(TERRAIN_X, TERRAIN_Y - 56, "TERRENO", {
+                fontSize: "11px",
+                color: "#cbd5e1",
+                fontStyle: "bold"
+            }).setOrigin(0.5)
+        ]);
+
+        const terrain = this.gameState.terrain;
+
+        if (!terrain) {
+            return container;
+        }
+
+        const card = this.drawUtilityCard(terrain.card, 0, 0)
+            .setScale(0.28)
+            .setPosition(TERRAIN_X, TERRAIN_Y);
+
+        // Si lo puso el rival (desde mi perspectiva), se ve girado.
+        if (terrain.owner === this.player2) {
+            card.setRotation(Phaser.Math.DegToRad(180));
+        }
+
+        // Clic derecho: vista ampliada.
+        card.setSize(215, 300);
+        card.setInteractive();
+        card.on("pointerdown", (pointer) => {
+            if (pointer.rightButtonDown()) {
+                this.showCardPreview(terrain.card, "creature");
+            }
+        });
+
+        container.add(card);
+
+        return container;
+    }
+
+    // Pilas y contadores de los Cementerios (cambian al reemplazar un Terreno).
+    refreshGraveyards() {
+
+        this.updateCardContainers();
+
+        for (const player of [this.player1, this.player2]) {
+            player.graveyardLabel?.setText(`CEMENTERIO\n${player.graveyard.length}`);
+        }
+    }
+
+    // Criaturas en proceso de domesticación: dentro del Espacio de Domesticación,
+    // junto a la herramienta (el rival, en espejo).
+    drawTamingTarget(player) {
 
         if (player.tamingTargetVisual) {
             player.tamingTargetVisual.destroy();
@@ -1736,8 +1812,22 @@ export class GameScene extends Phaser.Scene {
         player.tamingTargetVisual = container;
 
         const isPlayer2 = player === this.player2;
-        const spacing = 72;
+        const spacing = 80;
+        const baseX = isPlayer2 ? 450 : 1150;   // centro del panel
+        const y = isPlayer2 ? 278 : 648;
         const canPlay = this.gameState.currentPlayer === this.player1;
+
+        const slotX = index => isPlayer2 ? baseX - index * spacing : baseX + index * spacing;
+
+        // Marcos de los espacios (también los vacíos).
+        const slots = Math.max(2, player.tamingTargets.length);
+
+        for (let i = 0; i < slots; i++) {
+            container.add(
+                this.add.rectangle(slotX(i), y, 62, 86, 0x343b4c, 0.35)
+                    .setStrokeStyle(1, 0x78839c, 0.5)
+            );
+        }
 
         player.tamingTargets.forEach((creature, index) => {
 
@@ -1745,7 +1835,7 @@ export class GameScene extends Phaser.Scene {
                 return;
             }
 
-            const cardX = isPlayer2 ? x - index * spacing : x + index * spacing;
+            const cardX = slotX(index);
 
             const card = this.drawCreatureCard(creature, 0, 0);
 
@@ -1761,33 +1851,48 @@ export class GameScene extends Phaser.Scene {
             let statusColor = "#facc15";
 
             if (creature.isTamed) {
-                status = "¡DOMESTICADO!\nColócalo";
+                status = "¡DOMADO!\nColócalo";
                 statusColor = "#7CFC90";
             } else if (creature.isAsleep) {
                 status = `DORMIDO\nNecesita ${getFeedingCost(creature)} de ${getDietFoodText(creature)}`;
             } else {
-                status = `DURMIENDO\nProgreso: ${progress}/${creature.torpor}`;
+                status = `DURMIENDO\n${progress}/${creature.torpor}`;
             }
 
-            const label = this.add.text(
-                cardX, isPlayer2 ? y - 58 : y + 58,
-                status,
-                {
-                    fontSize: "10px",
-                    color: statusColor,
-                    fontStyle: "bold",
-                    align: "center",
-                    wordWrap: { width: 68 }
-                }
-            ).setOrigin(0.5);
-
-            container.add(label);
             container.add(card);
 
+            // El estado va sobre la zona de información de la carta.
             if (isPlayer2) {
+
+                // La carta está girada: el texto va aparte para que se lea derecho.
+                container.add(
+                    this.add.text(cardX, y - 17, status, {
+                        fontSize: "8px",
+                        color: statusColor,
+                        fontStyle: "bold",
+                        align: "center",
+                        backgroundColor: "#171923",
+                        padding: { x: 2, y: 2 },
+                        wordWrap: { width: 56 }
+                    }).setOrigin(0.5)
+                );
+
                 this.enableCardPreview(card, creature, "creature");
                 return;
             }
+
+            // Dentro de la carta, para que suba y crezca con ella al pasar el mouse.
+            card.add(
+                this.add.text(0, 62, status, {
+                    fontSize: "28px",
+                    color: statusColor,
+                    fontStyle: "bold",
+                    align: "center",
+                    backgroundColor: "#171923",
+                    padding: { x: 6, y: 4 },
+                    wordWrap: { width: 190 }
+                }).setOrigin(0.5)
+            );
 
             // Se pueden arrastrar o seleccionar como las de la mano.
             card.home = { x: cardX, y, rotation: 0, scale: 0.28 };
@@ -1907,6 +2012,65 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
+    // Barra vertical de combustible.
+    // Jugador: esquina inferior derecha. Rival: esquina superior izquierda.
+    // En ambas: ícono abajo, valor arriba, y el relleno sube desde el ícono.
+    drawGasolineBar(player) {
+
+        player.gasolineVisual?.destroy();
+
+        const isOpponent = player === this.player2;
+
+        const width = 24;
+        const height = 180;
+
+        const x = isOpponent ? 35 : 1565;
+        const bottomY = isOpponent ? 220 : 840;   // el rival sube para no tapar su cementerio
+        const topY = bottomY - height;
+
+        const container = this.add.container(0, 0);
+        player.gasolineVisual = container;
+
+        const amount = Math.max(0, Number(player.gasoline) || 0);
+        const ratio = Math.min(1, amount / GASOLINE_LIMIT);
+
+        const graphics = this.add.graphics();
+
+        // Fondo de la barra.
+        graphics.fillStyle(0x252a38, 1);
+        graphics.fillRoundedRect(x - width / 2, topY, width, height, width / 2);
+
+        // Relleno naranja, de abajo hacia arriba.
+        const fillHeight = Math.round(height * ratio);
+
+        if (fillHeight > 0) {
+            graphics.fillStyle(0xff8a1f, 1);
+            graphics.fillRoundedRect(
+                x - width / 2,
+                bottomY - fillHeight,
+                width,
+                fillHeight,
+                Math.min(width / 2, fillHeight / 2)
+            );
+        }
+
+        // Borde.
+        graphics.lineStyle(1, 0x78839c, 1);
+        graphics.strokeRoundedRect(x - width / 2, topY, width, height, width / 2);
+
+        const valueText = this.add.text(x, topY - 12, `${amount}/${GASOLINE_LIMIT}`, {
+            fontSize: "12px",
+            color: "#ffb15c",
+            fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        const icon = this.add.image(x, bottomY + 22, "Combustible").setDisplaySize(30, 30);
+
+        container.add([graphics, valueText, icon]);
+
+        return container;
+    }
+
     drawCraftingPanel(x, y, width, height, player, playerName, enabled = true) {
 
         const panel = this.add.rectangle(
@@ -1957,6 +2121,9 @@ export class GameScene extends Phaser.Scene {
             this.player2, 1455, 150,
             this.getPlayerName(this.player2)
         );
+
+        this.drawGasolineBar(this.player1);
+        this.drawGasolineBar(this.player2);
     }
     
     showCraftingPopup(player, playerName) {
@@ -2018,7 +2185,38 @@ export class GameScene extends Phaser.Scene {
             previewCard?.destroy();
             previewCard = null;
 
+            // Munición y combustible: no tienen carta, se muestra el ícono
+            // con la cantidad que se fabrica en la esquina inferior derecha.
             if (item.type === 2) {
+
+                const size = 130;
+                const key = this.textures.exists(item.name) ? item.name : "Desconocido";
+
+                const iconBackground = this.add.rectangle(
+                    0, 0, size / 0, size / 0, 0x171923, 0.5
+                ).setStrokeStyle(1, 0xffffff);
+
+                const icon = this.add.image(0, 0, key);
+                icon.setScale(Math.min(size / icon.width, size / icon.height));
+
+                // const badgeBackground = this.add.rectangle(
+                //     size / 2 - 8, size / 2 - 8, 56, 32, 0x171923, 0.95
+                // ).setStrokeStyle(1, 0xffffff);
+
+                const badgeText = this.add.text(
+                    size / 2 - 8, size / 2 - 8,
+                    `x${item.quantity ?? 1}`,
+                    {
+                        fontSize: "48px",
+                        color: "#ffffff",
+                        fontStyle: "bold",
+                        stroke: "#000000",
+                        strokeThickness: 5,
+                    }
+                ).setOrigin(0.5);
+
+                previewCard = this.add.container(230, -80, [iconBackground, icon, badgeText]);
+                popup.add(previewCard);
                 return;
             }
 
@@ -2060,18 +2258,23 @@ export class GameScene extends Phaser.Scene {
                 egg: "Huevo"
             };
 
+            // Dos columnas con la misma cantidad de filas.
+            const perColumn = Math.ceil(this.craftingItems.length / 2);
+            const rowSpacing = Math.min(60, 560 / Math.max(1, perColumn - 1));
+            const rowHeight = Math.min(52, rowSpacing - 4);
+
             this.craftingItems.forEach((item, index) => {
 
-                const column = Math.floor(index / 10);
-                const row = index % 10;
+                const column = Math.floor(index / perColumn);
+                const row = index % perColumn;
 
                 const x = (column === 0 ? -185 : 45) - 218;
-                const y = -260 + row * 60;
+                const y = -280 + row * rowSpacing;
 
                 // Fondo interactivo de la fila.
                 const rowBackground = this.add.rectangle(
                     x + 55, y,
-                    220, 52,
+                    220, rowHeight,
                     0x6D4723,
                     readOnly ? 0.25 : 0.45
                 ).setInteractive({ useHandCursor: true });
@@ -2600,6 +2803,8 @@ export class GameScene extends Phaser.Scene {
         // El cementerio es información pública; el mazo no.
         this.drawGraveyardPanel(this.player2, 80, 330);
         this.drawDeckPanel(this.player2, 1520, 330, playerName, false);
+
+        this.drawGasolineBar(this.player2);
     }
 
     // --------------------------------------------------
@@ -2614,15 +2819,15 @@ export class GameScene extends Phaser.Scene {
             0x202634
         ).setStrokeStyle(2, 0x78839c);
 
-        this.add.text(220, 405, this.getPlayerName(this.player2), {
-            fontSize: "12px",
-            color: "#cbd5e1"
-        }).setOrigin(0, 0.5);
+        // this.add.text(220, 405, this.getPlayerName(this.player2), {
+        //     fontSize: "12px",
+        //     color: "#cbd5e1"
+        // }).setOrigin(0, 0.5);
 
-        this.add.text(220, 495, this.getPlayerName(this.player1), {
-            fontSize: "12px",
-            color: "#cbd5e1"
-        }).setOrigin(0, 0.5);
+        // this.add.text(220, 495, this.getPlayerName(this.player1), {
+        //     fontSize: "12px",
+        //     color: "#cbd5e1"
+        // }).setOrigin(0, 0.5);
     }
 
     drawCreatureSlots(player, startX, y) {
@@ -2738,6 +2943,8 @@ export class GameScene extends Phaser.Scene {
         this.drawCraftingPanel(
             210, 590, 80, 80, this.player1, playerName
         );
+
+        this.drawGasolineBar(this.player1);
     }
 
     
@@ -3030,7 +3237,7 @@ export class GameScene extends Phaser.Scene {
             this.draggedCard = null;
             this.updateDropZoneHighlights(false);
 
-            const dropZone = this.getDropZoneAt(pointer.x, pointer.y);
+            const dropZone = this.getDropZoneAt(pointer.x, pointer.y, card);
 
             if (!dropZone) {
                 this.resetHandCard(card);
@@ -3166,6 +3373,7 @@ export class GameScene extends Phaser.Scene {
         this.tweens.killAll();
         this.time.removeAllEvents();
         this.recraftButton = null;
+        this.terrainVisual = null;
 
         this.children.list
             .slice()
@@ -3182,7 +3390,8 @@ export class GameScene extends Phaser.Scene {
             "graveyardVisual",
             "deckLabel",
             "graveyardLabel",
-            "tamingTargetVisual"
+            "tamingTargetVisual",
+            "gasolineVisual"
         ];
 
         for (const player of this.gameState.players) {
@@ -3376,6 +3585,12 @@ export class GameScene extends Phaser.Scene {
                 x: 1150, y: 635,
                 width: 283, height: 130
             },
+            {
+                zone: "terrain",
+                slotIndex: null,
+                x: TERRAIN_X, y: TERRAIN_Y,
+                width: 76, height: 100
+            },
             ...[0, 1, 2].map(i => ({
                 zone: "productionZone",
                 slotIndex: i,
@@ -3387,7 +3602,13 @@ export class GameScene extends Phaser.Scene {
                 slotIndex: i,
                 x: laneX(i), y: 509,
                 width: LANE_SPACING - 16, height: 105
-            }))
+            })),
+            {
+                zone: "activate",
+                slotIndex: null,
+                x: 800, y: 450,
+                width: 980, height: 220
+            }
         ];
 
         this.dropZones = zones.map(dropZone => {
@@ -3418,6 +3639,21 @@ export class GameScene extends Phaser.Scene {
             return false;
         }
 
+        // Utilidades: Terreno solo en su espacio; Consumible y Evento, sobre el Campo de Batalla.
+        const isUtility = Boolean(card.creature?.isUtility);
+
+        if (dropZone.zone === "terrain") {
+            return isUtility && card.source === "hand" && card.creature.type === "Terreno";
+        }
+
+        if (dropZone.zone === "activate") {
+            return isUtility && card.source === "hand" &&
+                ["Consumible", "Evento"].includes(card.creature.type);
+        }
+
+        if (isUtility) {
+            return false;
+        }
         if (dropZone.zone === "tamingSlot") {
             return card.source === "hand"
                 ? this.player1.tamingTargets.includes(null)   // hay un espacio libre
@@ -3474,13 +3710,23 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
-    // Devuelve la zona bajo el puntero, esté disponible o no,
-    // para poder explicar al jugador por qué no se pudo colocar.
-    getDropZoneAt(x, y) {
+    // Devuelve la zona bajo el puntero. Si hay varias superpuestas, prefiere la que
+    // acepta la carta; si ninguna la acepta, devuelve la primera para poder explicar el error.
+    getDropZoneAt(x, y, card = null) {
 
-        return this.dropZones.find(dropZone =>
+        const matching = this.dropZones.filter(dropZone =>
             dropZone.rect.getBounds().contains(x, y)
-        ) ?? null;
+        );
+
+        if (card) {
+            const available = matching.find(dropZone => this.isDropZoneAvailable(dropZone, card));
+
+            if (available) {
+                return available;
+            }
+        }
+
+        return matching[0] ?? null;
     }
 
     tryPlayHandCard(card, dropZone) {
@@ -3493,9 +3739,18 @@ export class GameScene extends Phaser.Scene {
             return false;
         }
 
+        // Consumibles y Eventos: se activan al soltarlos sobre el Campo de Batalla.
+        if (dropZone.zone === "activate") {
+            return this.activateUtility({ type: "activateUtility", handIndex: card.handIndex });
+        }
+
         let action;
 
-        if (dropZone.zone === "tamingSlot") {
+        if (dropZone.zone === "terrain") {
+
+            action = { type: "placeTerrain", handIndex: card.handIndex };
+
+        } else if (dropZone.zone === "tamingSlot") {
 
             action = card.source === "hand"
                 ? { type: "startTaming", handIndex: card.handIndex }
@@ -5241,20 +5496,22 @@ export class GameScene extends Phaser.Scene {
     // Aviso flotante con el ícono y la cantidad de cada recurso.
     showProductionPopup(producer) {
 
-        // Destello sobre la carta que produce.
-        const glow = this.add.rectangle(
-            producer.x, producer.y,
-            62, 86,
-            0x7CFC90,
-            0.45
-        ).setDepth(2550);
+        if (!producer.noGlow) {
 
-        this.tweens.add({
-            targets: glow,
-            alpha: 0,
-            duration: 600,
-            onComplete: () => glow.destroy()
-        });
+            const glow = this.add.rectangle(
+                producer.x, producer.y,
+                62, 86,
+                0x7CFC90,
+                0.45
+            ).setDepth(2550);
+
+            this.tweens.add({
+                targets: glow,
+                alpha: 0,
+                duration: 600,
+                onComplete: () => glow.destroy()
+            });
+        }
 
         producer.resources.forEach((resource, index) => {
 
@@ -5407,7 +5664,7 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
-        if (event.action !== "apply" && event.action !== "immune") {
+        if (event.action !== "apply" && event.action !== "immune" && event.action !== "cure") {
             return;
         }
 
@@ -5417,11 +5674,12 @@ export class GameScene extends Phaser.Scene {
         snapshot.statusPopups.set(event.creature, stacked + 1);
 
         const immune = event.action === "immune";
-        const hasValue = !immune && (event.status === "burn" || event.status === "poison");
+        const cured = event.action === "cure";
+        const hasValue = !immune && !cured && (event.status === "burn" || event.status === "poison");
 
         const label = immune
             ? "INMUNE"
-            : hasValue ? `+${event.amount}` : visual.label;
+            : cured ? `− ${visual.label}` : hasValue ? `+${event.amount}` : visual.label;
 
         const startY = base.y - 52 - stacked * 24;
 
@@ -5429,7 +5687,7 @@ export class GameScene extends Phaser.Scene {
 
         const text = this.add.text(0, 0, label, {
             fontSize: "16px",
-            color: immune ? "#cbd5e1" : visual.color,
+            color: immune ? "#cbd5e1" : cured ? "#7CFC90" : visual.color,
             fontStyle: "bold",
             stroke: "#000000",
             strokeThickness: 2
@@ -6385,6 +6643,194 @@ export class GameScene extends Phaser.Scene {
         );
     }
 
+    // Consumible / Evento. remote = null: lo activo yo. remote = mensaje: lo activó el rival.
+    activateUtility(action, remote = null) {
+
+        // Quien juega ahora (yo o el rival).
+        const owner = this.gameState.currentPlayer;
+
+        // Estado visual ANTES de aplicar la acción, para animar los efectos.
+        const snapshot = this.captureCombatSnapshot();
+
+        const result = this.act(action, remote ? { remote: true, message: remote } : {});
+
+        if (!result.success) {
+            this.showFloatingMessage(result.message, "#ff7777");
+            return false;
+        }
+
+        this.playUtilityActivation(result, owner, snapshot)
+            .catch(error => console.error("Error en la animación:", error));
+
+        return true;
+    }
+
+    // Vista ampliada 3 s -> la carta viaja al Cementerio -> se muestran los efectos.
+    async playUtilityActivation(result, owner, snapshot) {
+
+        this.closeAllPopups();
+        this.clearHandSelection();
+        this.waitingTurnText?.setVisible(false);
+        this.handContainer?.setVisible(false);
+        this.combatAnimating = true;
+        this.skipCombat = false;
+
+        try {
+
+            const reveal = this.add.container(0, 0).setDepth(3500);
+
+            const overlay = this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.75)
+                .setInteractive();
+
+            const card = this.drawUtilityCard(result.utility, 0, 0)
+                .setPosition(800, 440)
+                .setScale(2.5);
+
+            card.each(child => {
+                if (child instanceof Phaser.GameObjects.Text) {
+                    child.setResolution(3);
+                }
+            });
+
+            const title = this.add.text(
+                800, 36,
+                `${this.getPlayerName(owner)} activó ${result.utility.name}`,
+                {
+                    fontSize: "20px",
+                    color: "#facc15",
+                    fontStyle: "bold",
+                    stroke: "#000000",
+                    strokeThickness: 3
+                }
+            ).setOrigin(0.5);
+
+            reveal.add([overlay, card, title]);
+
+            // 1. Vista ampliada durante 3 segundos.
+            await this.wait(3000);
+
+            // 2. Viaja al Cementerio de su dueño.
+            const graveyard = owner === this.player1
+                ? { x: 1520, y: 570 }
+                : { x: 80, y: 330 };
+
+            title.destroy();
+
+            await Promise.all([
+                this.tweenAsync({ targets: overlay, alpha: 0, duration: 450 }),
+                this.tweenAsync({
+                    targets: card,
+                    x: graveyard.x,
+                    y: graveyard.y,
+                    scale: 0.28,
+                    duration: 450,
+                    ease: "Cubic.easeIn"
+                })
+            ]);
+
+            // 3. La carta ya está en el Cementerio: se actualiza su contador.
+            const graveyardCount = new Map(snapshot.graveyard);
+            graveyardCount.set(owner, (graveyardCount.get(owner) ?? 0) + 1);
+            owner.graveyardLabel?.setText(`CEMENTERIO\n${graveyardCount.get(owner)}`);
+
+            // 4. Efectos sobre el tablero.
+            await this.playUtilityEffects(result, snapshot, graveyardCount);
+
+        } catch (error) {
+            console.error("Error en la animación:", error);
+        } finally {
+            this.combatAnimating = false;
+            this.buildBoard();
+            this.processRemoteQueue();
+        }
+    }
+
+    // Efectos de la utilidad: cambios de Salud, estados curados, recursos y criaturas caídas.
+    async playUtilityEffects(result, snapshot, graveyardCount) {
+
+        const events = result.abilityEvents ?? [];
+        let shown = false;
+
+        for (const event of events) {
+
+            if (event.trigger !== "utility") {
+                continue;
+            }
+
+            if (event.type === "stats") {
+                this.showStatsEvent(event, snapshot);
+            } else if (event.type === "status") {
+                this.showStatusEvent(event, snapshot);
+            } else if (event.type === "resources") {
+                this.showResourceGains(event);
+            }
+
+            shown = true;
+        }
+
+        if (shown) {
+            await this.wait(1000);
+        }
+
+        // Criaturas que evitaron caer.
+        for (const event of events) {
+
+            if (event.type === "saved") {
+                this.showSavedEvent(event, snapshot);
+                await this.wait(700);
+            }
+        }
+
+        // Criaturas que cayeron.
+        for (const defeat of (result.defeatedCreatures ?? [])) {
+
+            for (const ability of events) {
+                if (ability.trigger === "onDeath" && ability.creature === defeat.creature) {
+                    this.showAbilityGains(ability, snapshot);
+                }
+            }
+
+            await this.playDefeat(defeat, snapshot, graveyardCount);
+
+            this.showDeathBoosts(events, [defeat.creature], snapshot);
+
+            for (const event of events) {
+                if (event.type === "stats" && event.trigger === "aura" && event.cause === defeat.creature) {
+                    this.showStatsEvent(event, snapshot);
+                }
+            }
+        }
+
+        await this.wait(300);
+    }
+
+    // Recursos otorgados por una utilidad: aviso junto al panel de recursos del jugador.
+    showResourceGains(event) {
+
+        const player = this.gameState.players.find(p => p.id === event.playerId);
+
+        const resources = (event.gains ?? [])
+            .map(gain => ({
+                image: PRODUCTION_RESOURCES.find(([key]) => key === gain.resource)?.[1],
+                amount: gain.amount
+            }))
+            .filter(resource => resource.image);
+
+        if (resources.length === 0) {
+            return;
+        }
+
+        const isMine = player === this.player1;
+
+        this.refreshResourcesPanels();
+        this.showProductionPopup({
+            x: isMine ? 145 : 1455,
+            y: isMine ? 830 : 250,
+            resources,
+            noGlow: true
+        });
+    }
+
     showVictoryScreen(winner) {
         this.handContainer?.setVisible(false);
 
@@ -6586,7 +7032,7 @@ export class GameScene extends Phaser.Scene {
             const dropZone = this.getDropZoneAt(pointer.x, pointer.y);
             let result = null;
 
-            if (dropZone && dropZone.zone !== "tamingSlot") {
+            if (dropZone && !["tamingSlot", "terrain", "activate"].includes(dropZone.zone)) {
 
                 const from = locateCreature(this.player1, creature);
 

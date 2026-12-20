@@ -50,7 +50,7 @@ Spinosaurus,4,1,7,8,120,Dinosaurio,Acuático,Río,,,2,,2,,3,,Aumenta +50% [Daño
 Yutyrannus,4,1,7,6,125,Dinosaurio,Terrestre,Tundra,,,4,,,,2,,"Al estar en [Campo de Batalla], aumenta +3 [Ataque] y +1 [Salud] a los aliados.",48
 Brontosaurus,4,0,12,4,110,Dinosaurio,Terrestre,Pradera,2,2,,,,3,,,Reduce -25% [Daño] recibido de [Herbívoros].,49
 Therizinosaurus,4,0,6,8,120,Dinosaurio,Terrestre,Jungla,4,,2,,,1,,,"Al derrotar a un objetivo, aumenta +3 [Ataque] y +3 [Salud].",50
-Amargasaurus,4,0,11,3,125,Dinosaurio,Terrestre,Desierto,2,,,3,,2,,,Aplica 4 [Quemadura] al objetivo.,51
+Amargasaurus,4,0,10,3,125,Dinosaurio,Terrestre,Desierto,2,,,3,,2,,,Aplica 4 [Quemadura] al objetivo.,51
 Mosasaurus,4,1,10,6,125,Reptil,Acuático,Océano,,,2,,,,2,,Produce 3 [Carne] y 2 [Piel] al golpear a un enemigo.,52
 Trilobite,1,2,4,1,25,Invertebrado,Acuático,Océano,,,,1,,,,,"Al colocarse en el tablero, produce 1 [Metal].",53
 Archaeopteryx,0,2,3,1,10,Dinosaurio,Aéreo,Secuoyas,,,,,,1,1,,"Al debilitarse, aumenta +2 [Salud] a los aliados [Aéreos] en el tablero.",54
@@ -62,7 +62,7 @@ Shastasaurus,3,2,7,5,75,Reptil,Acuático,Océano,,,3,,2,,,,"Al estar en [Campo d
 Concavenator,2,1,6,3,45,Dinosaurio,Terrestre,Desierto,,,2,1,,,,,"Al terminar la ronda, los enemigos del mismo carril intercambian sus posiciones.",60
 Iguanodon,1,0,4,2,25,Dinosaurio,Terrestre,Jungla,1,,,,,1,,,"Al terminar la ronda, intercambia posición con su aliado en el mismo carril.",61
 Palaeoctopus,3,1,7,4,65,Invertebrado,Acuático,Océano,,,,,1,,2,,"Al terminar la ronda, intercambia posición con su aliado en el mismo carril. Los enemigos del mismo carril hacen lo mismo.",62
-Fasolasuchus,3,1,7,6,80,Reptil,Terrestre,Desierto,,2,,3,,,,,Aumenta +100% [Daño] contra objetivos del [Desierto].,63
+Fasolasuchus,3,1,8,5,80,Reptil,Terrestre,Desierto,,2,,3,,,,,Aumenta +100% [Daño] contra objetivos del [Desierto].,63
 Megalosaurus,2,1,6,4,55,Dinosaurio,Terrestre,Jungla,,,,,,,2,,Antes de atacar si es ronda par aumenta +2 [Salud] y +3 [Ataque] durante el resto de la ronda.,64
 Beelzebufo,1,1,4,2,20,Anfibio,Acuático,Pantano,,,,,1,,2,,"Al ser golpeado, aplica 2 [Veneno] al agresor.",65
 Diplocaulus,1,1,3,2,15,Anfibio,Acuático,Pantano,,,1,,,,1,1,Aumenta +1 los efectos de [Veneno] de los aliados.,66

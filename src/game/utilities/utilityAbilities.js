@@ -12,5 +12,23 @@ export const UTILITY_EFFECTS = {
     5: [{ template: "loseHealth", params: { amount: 3, filter: { type: "Terrestre" } } }],
     12: [{ template: "gainHealth", params: { amount: 1, side: "allies", zone: "battlefield" } }],
     13: [{ template: "gainHealth", params: { amount: 3, side: "allies", zone: "battlefield" } }],
-    15: [{ template: "cureStatuses", params: { side: "allies" } }]
+    15: [{ template: "cureStatuses", params: { side: "allies" } }],
+};
+
+export const TERRAIN_EFFECTS = {
+    0: [
+        { template: "healthOnCombatStart", params: { amount: 1,  condition: "isInvertebrate" } },
+        { template: "healthOnCombatStart", params: { amount: -1, condition: "!isInvertebrate" } }
+    ],
+    1: [{ template: "boostOnce", params: { attack: 1, health: 1, condition: "isCommon" } }],
+    4: [{ template: "boostOnce", params: { attack: 1, health: 2, condition: "isFish" } }],
+    6: [{ template: "healthOnCombatStart", params: { amount: 3, condition: "isDinosaur" } }],
+    7: [{ template: "resourceProductionBonus", params: { resource: "egg", amount: 1 } }],
+    10: [
+        { template: "creatureStatusImmunity", params: { condition: "isFish" } },
+        { template: "creatureStatusImmunity", params: { condition: "isInvertebrate" } }
+    ],
+
+    //Ejemplo de como sería un terreno de aura en vez de permanente
+    // 1: [{ template: "conditionalAura", params: { attack: 1, health: 1, condition: "isCommon" } }],
 };

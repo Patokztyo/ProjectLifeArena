@@ -2,6 +2,7 @@ import { addResource, spendResources } from "./resources";
 import { applyStatus, canAct } from "./statusEffects";
 import { random } from "./random.js";
 import { readForm, applyForm } from "./creatures/baseCreature.js";
+import { TERRAIN_EFFECTS } from "./utilities/utilityAbilities.js";
 
 // EVENTO: aplica un estado alterado.
 // params: {
@@ -67,7 +68,7 @@ function statusTemplate(trigger) {
                 owner: targetOwner,
                 source: creature,
                 duringCombat: Boolean(gameState?.inCombat),
-                immune: teamImmuneTo(targetOwner, params.status)
+                immune: isStatusBlocked(targetOwner, target, params.status)
             });
 
             return event ? { ...event, trigger } : null;
@@ -100,6 +101,22 @@ export function teamImmuneTo(owner, status) {
                 { creature: card, owner, status },
                 ability.params
             )
+        )
+    );
+}
+
+// ¿Esta criatura está protegida de este estado? Por una aliada (ID 67),
+// por sus propias habilidades o por el Terreno activo.
+export function isStatusBlocked(owner, creature, status) {
+
+    if (teamImmuneTo(owner, status)) {
+        return true;
+    }
+
+    return abilitiesOf(creature, owner).some(ability =>
+        TEMPLATES[ability.template]?.grantsCreatureStatusImmunity?.(
+            { creature, owner, status },
+            ability.params
         )
     );
 }
@@ -234,6 +251,11 @@ const CONDITIONS = {
     lowerRarity:      ({ creature, other }) => other != null && other.rarity < creature.rarity,
     higherRarity:      ({ creature, other }) => other != null && other.rarity > creature.rarity,
     sameRarity:       ({ creature, other }) => other != null && other.rarity === creature.rarity,
+    isCommon:    ({ other }) => other != null && other.rarity === 0,
+    isUncommon:  ({ other }) => other != null && other.rarity === 1,
+    isRare:      ({ other }) => other != null && other.rarity === 2,
+    isEpic:      ({ other }) => other != null && other.rarity === 3,
+    isLegendary: ({ other }) => other != null && other.rarity === 4,
     isTerrestrial:        ({ other }) => other != null && other.type === "Terrestre",
     isAerial:        ({ other }) => other != null && other.type === "Aéreo",
     isAquatic:        ({ other }) => other != null && other.type === "Acuático",
@@ -252,6 +274,13 @@ const CONDITIONS = {
     isGlaciar:      ({ other }) => other != null && other.habitat === "Glaciar",
     isJungle:      ({ other }) => other != null && other.habitat === "Jungla",
     isRiver:      ({ other }) => other != null && other.habitat === "Río",
+    isInvertebrate: ({ other }) => other != null && other.family === "Invertebrado",
+    isDinosaur: ({ other }) => other != null && other.family === "Dinosaurio",
+    isReptile: ({ other }) => other != null && other.family === "Reptil",
+    isFish: ({ other }) => other != null && other.family === "Pez",
+    isSynapsid: ({ other }) => other != null && other.family === "Sinápsido",
+    isMammal: ({ other }) => other != null && other.family === "Mamífero",
+    isBird: ({ other }) => other != null && other.family === "Ave",
     inProductionZone: ({ creature }) => creature.boardZone === "productionZone",
     inBattlefield: ({ creature }) => creature.boardZone === "battlefield",
     willAttack: ({ creature, engaged }) => engaged?.willAttack.has(creature) ?? false,
@@ -262,9 +291,24 @@ const CONDITIONS = {
     evenRound: ({ gameState }) => ((gameState?.roundNumber ?? 0) % 2) === 1,   // "Ronda N" par
 };
 
-// Sin condición (undefined) siempre se cumple.
+// Sin condición (undefined) siempre se cumple. Un "!" al inicio la niega ("!isInvertebrate").
 const conditionMet = (names, ctx) =>
-    [].concat(names ?? []).every(name => Boolean(CONDITIONS[name]?.(ctx)));
+    [].concat(names ?? []).every(raw => {
+
+        const negate = raw.startsWith("!");
+        const check = CONDITIONS[negate ? raw.slice(1) : raw];
+
+        if (!check) {
+            console.warn(`Condición desconocida: ${raw}`);
+            return false;
+        }
+
+        return negate ? !check(ctx) : Boolean(check(ctx));
+    });
+
+// Condición evaluada sobre la propia criatura afectada (Terrenos).
+const carrierMet = (condition, ctx) =>
+    conditionMet(condition, { ...ctx, other: ctx.creature });
 
 // PASIVA: "+X% de daño infligido" (opcionalmente con condición).
 // params: { percent, condition? }
@@ -1203,7 +1247,7 @@ function statusOnEnterLaneTemplate() {
                 .map(target => applyStatus(target, params.status, params.amount ?? 1, {
                     owner: enemy,
                     source: creature,
-                    immune: teamImmuneTo(enemy, params.status)
+                    immune: isStatusBlocked(enemy, target, params.status)
                 }))
                 .filter(Boolean)
                 .map(event => ({ ...event, trigger: "onEnterBoard" }));
@@ -1254,7 +1298,7 @@ function randomEnemyStatusBeforeAttackTemplate() {
                 owner: enemy,
                 source: creature,
                 duringCombat: false,
-                immune: teamImmuneTo(enemy, status)
+                immune: isStatusBlocked(enemy, target, status)
             });
 
             return event ? { ...event, trigger: "onBeforeAttack" } : null;
@@ -1341,6 +1385,123 @@ function transformedAuraTemplate() {
     };
 }
 
+// ===== PLANTILLAS DE TERRENO =====
+
+// EVENTO: al inicio del combate cambia la Salud de la criatura.
+// params: { amount, condition? }   amount > 0 sube (permanente); amount < 0 baja.
+function healthOnCombatStartTemplate() {
+    return {
+        trigger: "onCombatStart",
+
+        run(ctx, params) {
+
+            const { owner, creature } = ctx;
+            const amount = params.amount ?? 0;
+
+            if (!amount || Number(creature.health) <= 0 || !carrierMet(params.condition, ctx)) {
+                return null;
+            }
+
+            let changes;
+
+            if (amount > 0) {
+                changes = boostCreature(creature, { health: amount });
+            } else {
+                creature.health = Number(creature.health) + amount;
+                changes = { health: amount };
+            }
+
+            return { type: "stats", playerId: owner.id, creature, changes };
+        }
+    };
+}
+
+// AURA PROPIA: mientras la condición se cumpla, la criatura recibe el bono.
+// params: { attack?, health?, condition? }
+function conditionalAuraTemplate() {
+    return {
+        trigger: null,
+
+        aura({ creature, target, owner }, params) {
+
+            if (target !== creature || !carrierMet(params.condition, { creature, owner })) {
+                return null;
+            }
+
+            return { attack: params.attack ?? 0, health: params.health ?? 0 };
+        }
+    };
+}
+
+// PASIVA: +X a la producción de UN recurso (solo si la criatura ya lo produce).
+// params: { resource: "egg", amount, condition? }
+function resourceProductionBonusTemplate() {
+    return {
+        trigger: null,
+
+        modifyResourceProduction(ctx, params) {
+
+            if (ctx.resource !== params.resource) {
+                return 0;
+            }
+
+            return carrierMet(params.condition, ctx) ? params.amount : 0;
+        }
+    };
+}
+
+// PASIVA: la propia criatura es inmune a estos estados.
+// params: { statuses?: [...] (por defecto los cuatro), condition? }
+function creatureStatusImmunityTemplate() {
+    return {
+        trigger: null,
+
+        grantsCreatureStatusImmunity({ creature, owner, status }, params) {
+
+            const statuses = params.statuses ?? ["burn", "poison", "stun", "freeze"];
+
+            return statuses.includes(status) && carrierMet(params.condition, { creature, owner });
+        }
+    };
+}
+
+// EVENTO (Terreno): al inicio del combate mejora (permanente) a cada criatura que cumpla
+// la condición, UNA sola vez por Terreno colocado. Las que entren después la reciben
+// en el siguiente combate.
+// params: { attack?, health?, condition? }
+function boostOnceTemplate() {
+    return {
+        trigger: "onCombatStart",
+
+        run(ctx, params) {
+
+            const { owner, creature } = ctx;
+            const terrain = owner.terrain;
+
+            if (!terrain || Number(creature.health) <= 0 || !carrierMet(params.condition, ctx)) {
+                return null;
+            }
+
+            // Registro de las criaturas que ya lo recibieron (vive en la carta de Terreno).
+            terrain.affected ??= new WeakSet();
+
+            if (terrain.affected.has(creature)) {
+                return null;
+            }
+
+            terrain.affected.add(creature);
+
+            const changes = boostCreature(creature, { attack: params.attack, health: params.health });
+
+            if (Object.keys(changes).length === 0) {
+                return null;
+            }
+
+            return { type: "stats", playerId: owner.id, creature, changes };
+        }
+    };
+}
+
 const TEMPLATES = {
     productionOnKill:   productionTemplate("onKill"),
     productionOnHit:    productionTemplate("onHit"),
@@ -1355,6 +1516,7 @@ const TEMPLATES = {
     productionOnDeath: productionTemplate("onDeath"),
     allyAura: allyAuraTemplate(),
     laneSwap: laneSwapTemplate(),
+    boostOnce: boostOnceTemplate(),
     boostBeforeAttack: costBoostTemplate("onBeforeAttack"),
     boostOnRoundEnd:   costBoostTemplate("onRoundEnd"),
     boostOnCombatStart: costBoostTemplate("onCombatStart"),
@@ -1388,6 +1550,10 @@ const TEMPLATES = {
     partnerAura: partnerAuraTemplate(),
     transformOnCombatStart: transformTemplate("onCombatStart"),
     transformedAura:        transformedAuraTemplate(),
+    healthOnCombatStart:    healthOnCombatStartTemplate(),
+    conditionalAura:        conditionalAuraTemplate(),
+    resourceProductionBonus: resourceProductionBonusTemplate(),
+    creatureStatusImmunity: creatureStatusImmunityTemplate(),
 };
 
 // ---------------------------------------------------------
@@ -1500,6 +1666,49 @@ const CREATURE_ABILITIES = {
   //  99: [{ template: "blockOverkill", params: {} }],
 };
 
+// Habilidades "continuas" de una criatura: las suyas + las que le da el Terreno activo.
+// Las consultan las pasivas, las auras, la inmunidad y la producción.
+function abilitiesOf(creature, owner) {
+
+    const own = CREATURE_ABILITIES[creature.abilityID] ?? [];
+    const terrain = owner?.terrain
+        ? (TERRAIN_EFFECTS[owner.terrain.id] ?? [])
+        : [];
+
+    return terrain.length > 0 ? [...own, ...terrain] : own;
+}
+
+// Efectos de Terreno de un momento concreto (por ejemplo "onCombatStart") sobre una criatura.
+// Los eventos salen con trigger "terrain" y source = la carta de Terreno.
+export function triggerTerrain(creature, trigger, ctx) {
+
+    const terrain = ctx.owner?.terrain;
+    const events = [];
+
+    if (!terrain) {
+        return events;
+    }
+
+    for (const ability of TERRAIN_EFFECTS[terrain.id] ?? []) {
+
+        const template = TEMPLATES[ability.template];
+
+        if (!template || template.trigger !== trigger) {
+            continue;
+        }
+
+        const result = template.run({ ...ctx, creature }, ability.params);
+
+        if (result) {
+            events.push(
+                ...[result].flat().map(event => ({ ...event, trigger: "terrain", source: terrain }))
+            );
+        }
+    }
+
+    return events;
+}
+
 // ---------------------------------------------------------
 // 3. DISPARADOR: ejecuta las habilidades de una criatura
 //    que correspondan al evento indicado.
@@ -1531,7 +1740,7 @@ function sumPassiveHook(creature, hook, ctx) {
 
     let total = 0;
 
-    for (const ability of CREATURE_ABILITIES[creature.abilityID] ?? []) {
+    for (const ability of abilitiesOf(creature, ctx?.owner)) {
 
         const template = TEMPLATES[ability.template];
 
@@ -1548,7 +1757,7 @@ function getAuraBonus(source, target, owner) {
 
     const total = { attack: 0, health: 0 };
 
-    for (const ability of CREATURE_ABILITIES[source.abilityID] ?? []) {
+    for (const ability of abilitiesOf(source, owner)) {
 
         const bonus = TEMPLATES[ability.template]?.aura?.(
             { creature: source, target, owner },
@@ -1678,3 +1887,6 @@ export const blocksOverkill = (creature, ctx) =>
 export const getAbilityParams = (creature, templateName) =>
     (CREATURE_ABILITIES[creature.abilityID] ?? [])
         .find(ability => ability.template === templateName)?.params ?? {};
+
+export const getResourceProductionBonus = (creature, ctx) =>
+    sumPassiveHook(creature, "modifyResourceProduction", ctx);

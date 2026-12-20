@@ -4367,6 +4367,11 @@ export class GameScene extends Phaser.Scene {
         const penalties = roundResult?.penalties ?? [];
         const hasPenalty = penalties.length > 0;
 
+        const terrainEnd = roundResult?.terrain;
+        const hasTerrainEnd = Boolean(
+            roundEnded && terrainEnd?.expired && (terrainEnd.auraEvents?.length ?? 0) > 0
+        );
+
         if (combatResult) {
             console.log(
                 hasCombat ? "Combate resuelto:" : "Sin combate:",
@@ -4374,7 +4379,7 @@ export class GameScene extends Phaser.Scene {
             );
         }
 
-        if (hasProduction || hasCombat || hasRoundEnd || hasPenalty) {
+        if (hasProduction || hasCombat || hasRoundEnd || hasPenalty || hasTerrainEnd) {
 
             this.beginAnimationLayer();
 
@@ -4394,6 +4399,10 @@ export class GameScene extends Phaser.Scene {
 
                 if (hasPenalty) {
                     await this.playCardLossPenalty(penalties);
+                }
+
+                if (hasTerrainEnd) {
+                    await this.playTerrainExpiry(terrainEnd, snapshot);
                 }
             })()
                 .catch(error => console.error("Error en la animación:", error))
@@ -4712,6 +4721,11 @@ export class GameScene extends Phaser.Scene {
 
     async playCombatAnimation(result, snapshot) {
 
+        const graveyardCount = new Map(snapshot.graveyard);
+
+        // Efectos del Terreno al inicio del combate (y las criaturas que caen por ellos).
+        await this.playTerrainStart(result, snapshot, graveyardCount);
+
         // await this.showBanner("¡COMBATE!");
 
         await this.playTransformEvents(result.abilityEvents ?? [], "onCombatStart", snapshot);
@@ -4778,7 +4792,6 @@ export class GameScene extends Phaser.Scene {
 
         const defeated = result.defeatedCreatures ?? [];
         const killed = new Set();
-        const graveyardCount = new Map(snapshot.graveyard);
         const healthShown = new Map(snapshot.playerHealth);
         const playedOverflows = new Set();
 
@@ -5035,6 +5048,78 @@ export class GameScene extends Phaser.Scene {
         await this.playPassiveEvents(result.abilityEvents ?? [], snapshot);
 
         // Los objetos de la animación se destruyen al redibujar el tablero.
+    }
+
+    // Destello sobre la carta de Terreno.
+    pulseTerrain() {
+
+        const glow = this.add.rectangle(TERRAIN_X, TERRAIN_Y, 66, 90, 0x7CFC90, 0.5)
+            .setDepth(2550);
+
+        this.tweens.add({
+            targets: glow,
+            alpha: 0,
+            scale: 1.5,
+            duration: 800,
+            onComplete: () => glow.destroy()
+        });
+    }
+
+    // Efectos del Terreno al inicio del combate: cambios de Salud y criaturas que caen.
+    async playTerrainStart(result, snapshot, graveyardCount) {
+
+        const allEvents = result.abilityEvents ?? [];
+        const events = allEvents.filter(event => event.trigger === "terrain");
+        const defeated = result.terrainDefeated ?? [];
+
+        if (events.length === 0 && defeated.length === 0) {
+            return;
+        }
+
+        this.pulseTerrain();
+
+        for (const event of events) {
+            if (event.type === "stats") {
+                this.showStatsEvent(event, snapshot);
+            }
+        }
+
+        await this.wait(1000);
+
+        for (const defeat of defeated) {
+
+            for (const ability of allEvents) {
+                if (ability.trigger === "onDeath" && ability.creature === defeat.creature) {
+                    this.showAbilityGains(ability, snapshot);
+                }
+            }
+
+            await this.playDefeat(defeat, snapshot, graveyardCount);
+
+            this.showDeathBoosts(allEvents, [defeat.creature], snapshot);
+
+            for (const event of allEvents) {
+                if (event.type === "stats" && event.trigger === "aura" && event.cause === defeat.creature) {
+                    this.showStatsEvent(event, snapshot);
+                }
+            }
+        }
+
+        await this.wait(300);
+    }
+
+    // El Terreno terminó: se muestran los bonos de aura que se retiran.
+    async playTerrainExpiry(terrain, snapshot) {
+
+        this.showFloatingMessage(`${terrain.card.name} terminó.`, "#facc15");
+
+        for (const event of (terrain.auraEvents ?? [])) {
+            if (event.type === "stats") {
+                this.showStatsEvent(event, snapshot);
+            }
+        }
+
+        await this.wait(1000);
     }
 
     async playCombatEvent(event, snapshot, healthShown) {

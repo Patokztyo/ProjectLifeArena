@@ -101,6 +101,13 @@ const BANNED_CREATURES = new Set([
     "Moschops",
 ]);
 
+// Utilidades que NO pueden aparecer en un mazo procedural (por nombre).
+const BANNED_UTILITIES = new Set([
+    "Brebaje Energético",
+    "Carbonífero",
+    "Silúrico"
+]);
+
 const MAX_ATTEMPTS = 5000;
 
 export function generateDeck(allCreatures, allUtilities = []) {
@@ -109,9 +116,20 @@ export function generateDeck(allCreatures, allUtilities = []) {
         creature => !BANNED_CREATURES.has(creature.name)
     );
 
+    // Quitar también las utilidades prohibidas.
+    const utilities = allUtilities.filter(
+        utility => !BANNED_UTILITIES.has(utility.name)
+    );
+
     for (const name of BANNED_CREATURES) {
         if (!allCreatures.some(creature => creature.name === name)) {
             console.warn(`BANNED_CREATURES: no existe ninguna criatura llamada "${name}".`);
+        }
+    }
+
+    for (const name of BANNED_UTILITIES) {
+        if (!allUtilities.some(utility => utility.name === name)) {
+            console.warn(`BANNED_UTILITIES: no existe ninguna utilidad llamada "${name}".`);
         }
     }
 
@@ -184,7 +202,7 @@ export function generateDeck(allCreatures, allUtilities = []) {
         if (hasAllResources(deck)) {
 
             // Añadir las cartas de utilidad (no afectan a la comprobación de recursos).
-            deck.push(...pickUtilities(allUtilities));
+            deck.push(...pickUtilities(utilities));
 
             // Barajar todo el mazo.
             shuffle(deck);

@@ -13,7 +13,8 @@ import {
     triggerAbilities, getAttackBonus, getHealthBonus, getProductionBonus,
     getDamageDealtPercent, getDamageTakenPercent, getAllyFlatReduction,
     refreshAuras, getTemporaryAttack, expireTemporaryBonuses, getReflectDamage,
-    ignoresBattlefield, hasAbilityTemplate, blocksOverkill, getAbilityParams
+    ignoresBattlefield, hasAbilityTemplate, blocksOverkill, getAbilityParams,
+    triggerTerrain, getResourceProductionBonus
 } from "./abilities";
 import { runUtilityEffects } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, clearStatuses, advanceStatuses } from "./statusEffects";
@@ -214,8 +215,11 @@ export function getCreatureProduction(creature, owner) {
     return RESOURCE_ORDER.map((resource, index) => {
         const base = Number(creature.production?.[index] ?? 0);
 
-        // El bono solo mejora lo que la criatura ya produce
-        return base > 0 ? base + bonus : base;
+        // Los bonos solo mejoran lo que la criatura ya produce; el de un recurso
+        // concreto (Terreno 7) solo aplica a ese recurso.
+        return base > 0
+            ? base + bonus + getResourceProductionBonus(creature, { owner, resource })
+            : base;
     });
 }
 
@@ -853,7 +857,7 @@ function getZoneName(zone) {
 
 // Retira del tablero a las criaturas sin Salud (con las mismas reglas que el combate):
 // pueden evitar caer, dejan sus habilidades "al retirarse" y suman al Cementerio.
-function removeDefeatedCreatures(gameState, abilityEvents) {
+function removeDefeatedCreatures(gameState, abilityEvents, cause = "utility") {
 
     const defeated = [];
 
@@ -878,7 +882,7 @@ function removeDefeatedCreatures(gameState, abilityEvents) {
                 player[zone][slot] = null;
                 abilityEvents.push(...sendToGraveyard(player, creature));
 
-                defeated.push({ playerId: player.id, creature, zone, slot, cause: "utility" });
+                defeated.push({ playerId: player.id, creature, zone, slot, cause });
             }
         }
     }
@@ -986,7 +990,11 @@ export function placeTerrain(gameState, handIndex) {
     }
 
     card.actualDuration = card.duration;
-    gameState.terrain = { card, owner: player };
+
+    card.affected = new WeakSet();
+
+    // Sus efectos continuos (auras, etc.) se aplican a todo el tablero.
+    const abilityEvents = setTerrain(gameState, { card, owner: player });
 
     return {
         success: true,
@@ -994,10 +1002,30 @@ export function placeTerrain(gameState, handIndex) {
         utility: card,
         replaced: previous?.card ?? null,
         replacedOwner: previous?.owner ?? null,
+        abilityEvents,
         message: previous
             ? `${card.name} reemplazó a ${previous.card.name}.`
             : `${card.name} entró al espacio de Terreno.`
     };
+}
+
+// Pone (o quita, con null) el Terreno activo y lo refleja en cada jugador (player.terrain),
+// que es lo que consultan las habilidades. Recalcula las auras de todo el tablero.
+function setTerrain(gameState, terrain) {
+
+    gameState.terrain = terrain;
+
+    for (const player of gameState.players) {
+        player.terrain = terrain?.card ?? null;
+    }
+
+    const events = [];
+
+    for (const player of gameState.players) {
+        events.push(...refreshAuras(player));
+    }
+
+    return events;
 }
 
 // Colocar la primera criatura del jugador sin domesticarla.
@@ -1587,6 +1615,16 @@ export function resolveBattlefieldCombat(gameState) {
     const [player1, player2] = gameState.players;
     const passiveBefore = capturePassives(gameState);
 
+    // Efectos del Terreno activo "al inicio del combate" (antes que las habilidades de las
+    // criaturas). Si dejan a alguna sin Salud, cae antes de que empiece el combate.
+    for (const player of gameState.players) {
+        for (const creature of boardCreatures(player)) {
+            abilityEvents.push(...triggerTerrain(creature, "onCombatStart", { gameState, owner: player }));
+        }
+    }
+
+    const terrainDefeated = removeDefeatedCreatures(gameState, abilityEvents, "terrain");
+
     // Habilidades "al inicio del combate".
     for (const player of gameState.players) {
         for (const creature of boardCreatures(player)) {
@@ -1836,7 +1874,7 @@ export function resolveBattlefieldCombat(gameState) {
         defeatedCreatures,
         abilityEvents,
         statusEvents: statusResult.statusEvents,
-        statusDefeated: statusResult.defeatedCreatures, overflows,
+        statusDefeated: statusResult.defeatedCreatures, overflows, terrainDefeated,
         playerDamage: Object.fromEntries(
             [...playerDamage].map(([player, damage]) => [
                 player.id,
@@ -2206,14 +2244,15 @@ function tickTerrain(gameState) {
     card.actualDuration = Math.max(0, current - 1);
 
     const expired = card.actualDuration <= 0;
+    let auraEvents = [];
 
     if (expired) {
         card.actualDuration = card.duration;   // vuelve a su duración original en el Cementerio
         owner.graveyard.push(card);
-        gameState.terrain = null;
+        auraEvents = setTerrain(gameState, null);   // sus auras se retiran
     }
 
-    return { card, owner, expired };
+    return { card, owner, expired, auraEvents };
 }
 
 // Resolver todo lo que ocurre cuando ambos jugadores terminan un turno:

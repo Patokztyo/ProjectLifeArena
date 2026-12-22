@@ -6,13 +6,16 @@
 export const UTILITY_EFFECTS = {
     2: [
         { template: "loseHealthPercent", params: { percent: 50, round: "floor", filter: { family: "Dinosaurio" } } },
-        { template: "gainHealth", params: { amount: 3, filter: { family: "Mamífero" } } }
+        { template: "summonGhostTerrain", params: { terrain: "Cráter de Chicxulub" } }
     ],
     3: [{ template: "grantAllResources", params: { amount: 2 } }],
     5: [{ template: "loseHealth", params: { amount: 3, filter: { type: "Terrestre" } } }],
     12: [{ template: "gainHealth", params: { amount: 1, side: "allies", zone: "battlefield" } }],
     13: [{ template: "gainHealth", params: { amount: 3, side: "allies", zone: "battlefield" } }],
     15: [{ template: "cureStatuses", params: { side: "allies" } }],
+
+    //Aumentar salud en base a familia
+    //{ template: "gainHealth", params: { amount: 3, filter: { family: "Mamífero" } } }
 };
 
 export const TERRAIN_EFFECTS = {
@@ -27,6 +30,10 @@ export const TERRAIN_EFFECTS = {
     10: [
         { template: "creatureStatusImmunity", params: { condition: "isFish" } },
         { template: "creatureStatusImmunity", params: { condition: "isInvertebrate" } }
+    ],
+    16: [
+        { template: "healthOnCombatStart", params: { amount: -2, condition: "isDinosaur" } },
+        { template: "boostOnce", params: { attack: 2, condition: "isMammal" } }
     ],
 
     //Ejemplo de como sería un terreno de aura en vez de permanente

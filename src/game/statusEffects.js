@@ -12,8 +12,8 @@
 // ---------------------------------------------------------
 
 export const STATUS_RULES = {
-    burn:   { label: "Quemadura",    immuneHabitats: ["Desierto"] },
-    poison: { label: "Veneno",       immuneHabitats: ["Pantano"] },
+    burn:   { label: "Quemadura",    immuneHabitats: ["Desierto", "Océano"] },
+    poison: { label: "Veneno",       immuneHabitats: ["Pantano", "Jungla"] },
     stun:   { label: "Aturdimiento", immuneHabitats: ["Río", "Secuoyas"] },
     freeze: { label: "Congelación",  immuneHabitats: ["Tundra", "Glaciar"] }
 };

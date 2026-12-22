@@ -14,7 +14,7 @@ import {
     getDamageDealtPercent, getDamageTakenPercent, getAllyFlatReduction,
     refreshAuras, getTemporaryAttack, expireTemporaryBonuses, getReflectDamage,
     ignoresBattlefield, hasAbilityTemplate, blocksOverkill, getAbilityParams,
-    triggerTerrain, getResourceProductionBonus
+    triggerTerrain, getResourceProductionBonus, getGrantedProduction
 } from "./abilities";
 import { runUtilityEffects } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, clearStatuses, advanceStatuses } from "./statusEffects";
@@ -202,11 +202,11 @@ function drawOpeningHand(player) {
     }
 }
 
-// Producción real de una criatura: base + bonos de habilidades. Devuelve un arreglo en el mismo orden que creature.production
-export function getCreatureProduction(creature, owner) {
+// ignoreStun: para mostrar la carta (el aturdimiento solo evita que entregue recursos).
+export function getCreatureProduction(creature, owner, { ignoreStun = false } = {}) {
 
     // Aturdida: no produce recursos.
-    if (isStunned(creature)) {
+    if (!ignoreStun && isStunned(creature)) {
         return RESOURCE_ORDER.map(() => 0);
     }
 
@@ -215,11 +215,13 @@ export function getCreatureProduction(creature, owner) {
     return RESOURCE_ORDER.map((resource, index) => {
         const base = Number(creature.production?.[index] ?? 0);
 
-        // Los bonos solo mejoran lo que la criatura ya produce; el de un recurso
-        // concreto (Terreno 7) solo aplica a ese recurso.
-        return base > 0
+        // Los bonos solo mejoran lo que la criatura ya produce...
+        const improved = base > 0
             ? base + bonus + getResourceProductionBonus(creature, { owner, resource })
             : base;
+
+        // ...salvo los recursos que una habilidad le otorga (ID 7).
+        return improved + getGrantedProduction(creature, { owner, resource });
     });
 }
 
@@ -429,7 +431,7 @@ export function sacrificeAlly(gameState, carrier, target) {
     player.sacrificeUsed = true;
 
     const abilityEvents = [
-        ...sendToGraveyard(player, target),                          // onDeath + auras
+        ...sendToGraveyard(player, target, gameState),                          // onDeath + auras
         ...triggerAbilities(carrier, "onActivate", { owner: player, target })
     ];
 
@@ -715,7 +717,11 @@ function placeCreature(gameState, player, creature, zone, slotIndex) {
 
     // La criatura ya está en el tablero: ahora sí cuenta para las copias.
     const abilityEvents = [
-        ...triggerAbilities(creature, "onEnterBoard", { owner: player, gameState }),
+        ...triggerAbilities(creature, "onEnterBoard", {
+            owner: player,
+            gameState,
+            summonTerrain: name => summonTerrain(gameState, player, name, creature)
+        }),
         ...refreshAuras(player)
     ];
 
@@ -880,7 +886,7 @@ function removeDefeatedCreatures(gameState, abilityEvents, cause = "utility") {
                 }
 
                 player[zone][slot] = null;
-                abilityEvents.push(...sendToGraveyard(player, creature));
+                abilityEvents.push(...sendToGraveyard(player, creature, gameState));
 
                 defeated.push({ playerId: player.id, creature, zone, slot, cause });
             }
@@ -928,7 +934,9 @@ export function activateUtility(gameState, handIndex) {
     player.hand.splice(handIndex, 1);
 
     // Efecto, y después las criaturas que se quedaron sin Salud.
-    const abilityEvents = runUtilityEffects(gameState, player, card);
+    const abilityEvents = runUtilityEffects(gameState, player, card, {
+        summonTerrain: name => summonTerrain(gameState, player, name)
+    });
     const defeatedCreatures = removeDefeatedCreatures(gameState, abilityEvents);
 
     card.actualDuration = card.duration;
@@ -985,8 +993,7 @@ export function placeTerrain(gameState, handIndex) {
     const previous = gameState.terrain ?? null;
 
     if (previous) {
-        previous.card.actualDuration = previous.card.duration;
-        previous.owner.graveyard.push(previous.card);
+        discardTerrain(previous);
     }
 
     card.actualDuration = card.duration;
@@ -1009,6 +1016,17 @@ export function placeTerrain(gameState, handIndex) {
     };
 }
 
+// Retira un Terreno del juego: va al Cementerio de quien lo colocó,
+// salvo las cartas "fantasma" (creadas por una habilidad), que simplemente desaparecen.
+function discardTerrain({ card, owner }) {
+
+    card.actualDuration = card.duration;
+
+    if (!card.ghost) {
+        owner.graveyard.push(card);
+    }
+}
+
 // Pone (o quita, con null) el Terreno activo y lo refleja en cada jugador (player.terrain),
 // que es lo que consultan las habilidades. Recalcula las auras de todo el tablero.
 function setTerrain(gameState, terrain) {
@@ -1025,7 +1043,40 @@ function setTerrain(gameState, terrain) {
         events.push(...refreshAuras(player));
     }
 
+    // Habilidades que reaccionan a que el Terreno aparezca o desaparezca (ID 83 y 84).
+    for (const player of gameState.players) {
+        for (const creature of boardCreatures(player)) {
+            events.push(...triggerAbilities(creature, "onTerrainChange", { gameState, owner: player }));
+        }
+    }
+
     return events;
+}
+
+// Coloca un Terreno por efecto de una habilidad (sin costo). Reemplaza al activo,
+// que va al Cementerio de quien lo colocaba.
+function summonTerrain(gameState, owner, name, creature) {
+
+    const template = gameState.utilities.find(card => card.name === name && card.type === "Terreno");
+
+    if (!template) {
+        console.warn(`summonTerrain: no existe el Terreno "${name}" en el CSV.`);
+        return [];
+    }
+
+    // Copia propia: no es la carta del mazo.
+    const card = { ...template, actualDuration: template.duration, affected: new WeakSet(), ghost: true };
+
+    const previous = gameState.terrain ?? null;
+
+    if (previous) {
+        discardTerrain(previous);
+    }
+
+    return [
+        { type: "terrain", trigger: "onEnterBoard", playerId: owner.id, creature, card },
+        ...setTerrain(gameState, { card, owner })
+    ];
 }
 
 // Colocar la primera criatura del jugador sin domesticarla.
@@ -1552,7 +1603,7 @@ function resolveOverkill(gameState, defeatedCreatures, abilityEvents) {
         const overkill = Math.max(0, -Number(back.health));
 
         owner.productionZone[defeat.slot] = null;
-        abilityEvents.push(...sendToGraveyard(owner, back));
+        abilityEvents.push(...sendToGraveyard(owner, back, gameState));
 
         // El sobrante cuenta como derrota de quien dio el golpe final.
         if (defeat.killer) {
@@ -1784,7 +1835,7 @@ export function resolveBattlefieldCombat(gameState) {
                         zone.cards[i] = null;
                     }
 
-                    abilityEvents.push(...sendToGraveyard(player, creature));
+                    abilityEvents.push(...sendToGraveyard(player, creature, gameState));
 
                     defeatedCreatures.push({
                         playerId: player.id,
@@ -2138,7 +2189,7 @@ function resolveStatusEffects(gameState, { frozenAtPlan = new Set(), creatureDam
                 }
 
                 cards[i] = null;
-                abilityEvents.push(...sendToGraveyard(player, creature));
+                abilityEvents.push(...sendToGraveyard(player, creature, gameState));
                 defeatedCreatures.push({ playerId: player.id, creature, zone: zoneName, cause: "status" });
             }
         }
@@ -2187,7 +2238,7 @@ function resolveRoundEndEffects(gameState) {
                     continue;
                 }
                 player.battlefield[i] = null;
-                abilityEvents.push(...sendToGraveyard(player, creature));
+                abilityEvents.push(...sendToGraveyard(player, creature, gameState));
                 defeatedCreatures.push({ playerId: player.id, creature, zone: "battlefield" });
             }
         }
@@ -2205,7 +2256,7 @@ function resolveRoundEndEffects(gameState) {
                     continue;
                 }
                 player.productionZone[i] = null;
-                abilityEvents.push(...sendToGraveyard(player, creature));
+                abilityEvents.push(...sendToGraveyard(player, creature, gameState));
                 defeatedCreatures.push({ playerId: player.id, creature, zone: "productionZone" });
             }
         }
@@ -2247,8 +2298,7 @@ function tickTerrain(gameState) {
     let auraEvents = [];
 
     if (expired) {
-        card.actualDuration = card.duration;   // vuelve a su duración original en el Cementerio
-        owner.graveyard.push(card);
+        discardTerrain({ card, owner });
         auraEvents = setTerrain(gameState, null);   // sus auras se retiran
     }
 
@@ -2269,6 +2319,17 @@ function resolveRoundEnd(gameState) {
 
     const combatResult = resolveBattlefieldCombat(gameState);
     const roundEndResult = resolveRoundEndEffects(gameState);
+
+    // Si alguien llegó a 0 de salud en el combate, todo se detiene
+    if (gameState.players.some(player => player.health <= 0)) {
+        return {
+            production,
+            combatResult,
+            roundEndResult: null,
+            penalties: [],
+            terrain: null
+        };
+    }
 
     // Cartas perdidas en esta ronda (combate, estados y desgaste).
     const losses = gameState.players.map(
@@ -2468,7 +2529,7 @@ export function craftPlayerItem(gameState, itemName, slotIndex = null) {
     return result;
 }
 
-function sendToGraveyard(player, card) {
+function sendToGraveyard(player, card, gameState = null) {
 
     // Vuelve a sus valores normales al salir del tablero.
     if (card.baseAttack != null) {
@@ -2486,7 +2547,7 @@ function sendToGraveyard(player, card) {
     player.extraDraws = (player.extraDraws ?? 0) + 1;
 
     // Su habilidad "al retirarse" es la de la forma con la que murió.
-    const deathEvents = triggerAbilities(card, "onDeath", { owner: player });
+    const deathEvents = triggerAbilities(card, "onDeath", { owner: player, gameState });
 
     // Hasta después de eso, vuelve a ser la carta original.
     if (card.originalForm) {

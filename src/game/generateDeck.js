@@ -94,18 +94,19 @@ const resourceNames = [
 // Criaturas que NO pueden aparecer en un mazo procedural
 const BANNED_CREATURES = new Set([
     "Gigantophis Enroscado",
+    "Anomalocaris Desarrollado",
     "Compsognathus",
     "Gallimimus",
-    "Dunkleosteus",
     "Plesiosaurus",
-    "Moschops",
+    "Megalodon"
 ]);
 
 // Utilidades que NO pueden aparecer en un mazo procedural (por nombre).
 const BANNED_UTILITIES = new Set([
     "Brebaje Energético",
     "Carbonífero",
-    "Silúrico"
+    "Silúrico",
+    "Cráter de Chicxulub"
 ]);
 
 const MAX_ATTEMPTS = 5000;

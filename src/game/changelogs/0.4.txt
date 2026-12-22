@@ -1,0 +1,169 @@
+===NUEVA MECÁNICA: CARTAS DE UTILIDAD===
+
+Las cartas de utilidad se dividen en tres grupos.
+-TERRENO: Cartas que afectan al tablero de ambos jugadores durante un número definido de rondas.
+-EVENTO: Cartas de efecto instantáneo con efectos variados.
+-CONSUMIBLE: Cartas de efecto instantáneo, generalmente de beneficio para el bando aliado.
+
+Estas cartas son gestionadas por un nuevo recurso, el COMBUSTIBLE. Fabricar este nuevo recurso permitirá ejecutar este nuevo tipo de cartas.
+
+===NUEVAS CARTAS===
+
+Criaturas
+-Gigantophis - Legendaria
+-Edmontonia - Legendaria
+-Edestus - Legendaria
+-Anomalocaris - Rara
+-Bungartis - Rara
+-Pulmonoscorpius - Rara
+-Protoceratops - Poco Común
+-Megapiranha - Poco Común
+-Coelacanth - Común
+
+Herramientas
+-Lanza Compuesta - Épica
+
+===CAMBIOS GENERALES===
+
+-Cambiados los nombres de Rex y Pachy por Tyrannosaurus Rex y Pachycephalosaurus.
+-Compsognathus, Gallimimus, Megalodon y Plesiosaurus fuera de la rotación de cartas, rebalance en camino.
+-Agregados Combustible y lanza Compuesta al Menú de Fabricación.
+-Redistribuido el Espacio de Domesticación para alojar a las cartas en proceso de doma.
+-Añadido espacio de Terreno en el tablero.
+-Añadido un medidor de Combustible para cada jugador.
+-Cambio de distribución en múltiples elementos de la interfaz.
+
+===CAMBIOS DE BALANCE===
+
+Mazo
+-Tamaño del mazo 40 > 60.
+--La distribución procedural pasa a ser 54 criaturas, 2 terrenos, 2 eventos y 2 consumibles.
+
+Veneno
+-Aumenta el daño por ronda de 1 hasta 3 en base al contador de la criatura.
+
+Moschops
+-Nueva Habilidad: Al haber [Terreno] activo produce 2 [Polímeros] por ronda.
+
+Dunkleosteus
+-Nueva Habilidad: Al haber [Terreno] activo aumenta +2 su producción en todos sus recursos.
+-Producción
+--Piedra 2 > 3.
+--Carne 0 > 2.
+
+Amargasaurus
+-Habilidad: Aplica 3 [Quemadura] al objetivo > Aplica 4 [Quemadura] al objetivo.
+-Salud 11 > 10.
+-Ataque 4 > 3.
+
+Cryolophosaurus
+-Habilidad: Al colocarse en el tablero aplica [Congelación] a las cartas enemigas de su carril > Al colocarse en el tablero o debilitarse aplica [Congelación] a las cartas enemigas de su carril.
+
+Megaraptor
+-Habilidad: Al estar en [Campo de Batalla] aumenta +2 [Ataque] y +2 [Salud] a los aliados con "Raptor" en su nombre, excepto [Megaraptor] > Al estar en [Campo de Batalla] aumenta +3 [Ataque] y +3 [Salud] a los aliados con "Raptor" en su nombre.
+-Salud 5 > 6.
+-Ataque 7 > 6.
+
+Arthropleura
+-Habilidad: Aplica 2 [Quemadura] y 3 [Veneno] al objetivo > Aplica 2 [Quemadura] y 2 [Veneno] al objetivo.
+-Salud 7 > 8.
+-Ataque 3 > 2.
+
+Megalosaurus
+-Habilidad: Antes de atacar si es ronda par aumenta +2 [Salud] y +3 [Ataque] durante el resto de la ronda > Antes de atacar si es ronda par aumenta +3 [Salud] y +3 [Ataque] durante el resto de la ronda.
+-Salud 6 > 5.
+-Ataque 4 > 5.
+
+Gigantoraptor
+-Habilidad: Al inicio del combate consume 3 [Huevos] para aumentar +3 [Salud] y +2 [Ataque] a los aliados [Ovívoros] > Al inicio del combate consume 3 [Huevos] para aumentar +2 [Salud] y +2 [Ataque] a los aliados [Ovívoros].
+-Ataque 5 > 4.
+
+Pegomastax
+-Rareza Rara > Poco Común.
+-Salud 5 > 3.
+
+Therizinosaurus
+-Habilidad: Al derrotar a un objetivo aumenta +3 [Ataque] y +2 [Salud] > Al derrotar a un objetivo aumenta +3 [Ataque] y +3 [Salud].
+
+Yutyrannus
+-Habilidad: Al estar en [Campo de Batalla] aumenta +3 [Ataque] y +1 [Salud] a los aliados > Al estar en [Campo de Batalla] aumenta +3 [Ataque] y +2 [Salud] a los aliados.
+
+Hyaenodon
+-Habilidad: Aumenta +2 [Ataque] por cada [Hyaenodon] aliado en el tablero > Aumenta +3 [Ataque] por cada [Hyaenodon] aliado en el tablero. Al derrotar a un objetivo aumenta +2 [Salud].
+
+Onyc
+-Producción de carne 2 > 1.
+
+Fasolasuchus
+-Salud 7 > 8.
+
+Daeodon
+-Salud 5 > 6.
+
+Stegosaurus
+-Ataque 2 > 3.
+
+Iguanodon
+-Salud 5 > 4.
+
+Castoroides
+-Inconsciencia 20 > 30.
+
+Triceratops
+-Inconsciencia 20 > 30.
+
+Tapejara
+-Inconsciencia 35 > 45.
+
+Tropeognathus
+-Inconsciencia 75 > 90.
+
+Taladro y Motosierra
+-Costo
+--Piel 2 > 3.
+--Metal 4 > 6.
+--Polímero 4 > 5.
+
+Lanza de Madera
+-Ataque 2 > 1.
+
+Lanza de Metal
+-Ataque 3 > 2.
+
+Espada
+-Rareza Épica > Rara.
+-Costo de Piel 3 > 5.
+-Ataque 4 > 3.
+
+Arco
+-Costo de Piel 1 > 2.
+-Durabilidad 8 > 10.
+
+Ballesta
+-Durabilidad 12 > 15.
+
+Rifle Largo
+-Durabilidad 16 > 20.
+
+Picana Eléctrica
+-Costo
+--Metal 2 > 4.
+--Polímero 6 > 8.
+-Durabilidad 240 > 250.
+
+===CORRECCIÓN DE ERRORES===
+
+General
+-Todos los desplegables se cierran al comenzar el combate.
+-Ningún elemento de la interfaz debería de sobreponerse más sobre las cartas.
+-Resuelto problemas de empate incongruentes.
+
+Mammoth
+-Ya no puede reducir el daño recibido a 0.
+
+Beelzebufo
+-Ahora puede envenenar correctamente a las criaturas en Zona de Producción.
+
+Desmodus
+-Ya no debería de recuperar salud en base a daño fantasma.
+-Su habilidad ya no debería de activarse tras caer debilitado.

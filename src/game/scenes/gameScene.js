@@ -506,6 +506,23 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
+        if (action.type === "placeTerrain") {
+
+            const terrainSnapshot = this.captureCombatSnapshot();
+            const result = this.act(action, { remote: true, message });
+
+            if (result.success && this.hasTransformEvent(result)) {
+                this.runTerrainPlacement(result, terrainSnapshot);
+                return;
+            }
+
+            this.refreshBoardZones();
+            this.refreshResourcesPanels();
+            this.drawPlayer2Hand();
+            this.showStatEvents(result.abilityEvents);
+            return;
+        }
+
         const snapshot = this.placementSwapsZones(action)
             ? this.captureCombatSnapshot()
             : null;
@@ -1017,13 +1034,16 @@ export class GameScene extends Phaser.Scene {
         // Guardaremos aquí las imágenes y cantidades para agregarlas a la carta.
         const productionElements = [];
 
-        const producedResources = creature.production
+        // Producción que se muestra: la real (con bonos y Terreno), en verde si supera la base.
+        const shownProduction = this.getCreatureDisplayProduction(creature);
+
+        const producedResources = shownProduction
             .map((amount, index) => ({
                 name: productionResources[index],
-                amount: amount
+                amount,
+                base: Number(creature.production?.[index] ?? 0)
             }))
             .filter(resource => resource.amount > 0);
-
         // Espacio entre cada recurso mostrado.
         const itemSpacing = 42;
 
@@ -1046,7 +1066,7 @@ export class GameScene extends Phaser.Scene {
                 String(resource.amount),
                 {
                     fontSize: "14px",
-                    color: "#ffffff",
+                    color: resource.amount > resource.base ? "#7CFC90" : "#ffffff",
                     fontStyle: "bold"
                 }
             ).setOrigin(0, 0.5);
@@ -1808,7 +1828,7 @@ export class GameScene extends Phaser.Scene {
             this.updateDropZoneHighlights(false);
         }
 
-        const container = this.add.container(0, 0).setDepth(10);
+        const container = this.add.container(0, 0).setDepth(8);
         player.tamingTargetVisual = container;
 
         const isPlayer2 = player === this.player2;
@@ -3776,7 +3796,7 @@ export class GameScene extends Phaser.Scene {
             };
         }
 
-        const snapshot = this.placementSwapsZones(action)
+        const snapshot = (this.placementSwapsZones(action) || action.type === "placeTerrain")
             ? this.captureCombatSnapshot()
             : null;
 
@@ -3794,8 +3814,14 @@ export class GameScene extends Phaser.Scene {
 
         this.showFloatingMessage(result.message, color);
 
+        // Terreno que transforma criaturas (ID 83 y 84).
+        if (action.type === "placeTerrain" && this.hasTransformEvent(result)) {
+            this.time.delayedCall(0, () => this.runTerrainPlacement(result, snapshot));
+            return true;
+        }
+
         // Habilidad 71: animar el cambio de zonas del rival.
-        if (snapshot) {
+        if (snapshot && action.type !== "placeTerrain") {
             this.time.delayedCall(0, () => this.runPlacementSwap(result, snapshot));
             return true;
         }
@@ -3837,6 +3863,13 @@ export class GameScene extends Phaser.Scene {
             const position = this.findCreaturePosition(event.creature);
 
             if (!position) {
+                continue;
+            }
+
+            // Terreno colocado por una habilidad (ID 86).
+            if (event.type === "terrain") {
+                this.showFloatingMessage(`${event.card.name} entró al espacio de Terreno.`, "#facc15");
+                this.pulseTerrain();
                 continue;
             }
 
@@ -4730,6 +4763,21 @@ export class GameScene extends Phaser.Scene {
 
         await this.playTransformEvents(result.abilityEvents ?? [], "onCombatStart", snapshot);
         await this.playCostAbilities(result.abilityEvents ?? [], "onCombatStart", snapshot);
+
+        // Estados aplicados al inicio del combate (ID 85).
+        let startStatuses = false;
+
+        for (const ability of (result.abilityEvents ?? [])) {
+            if (ability.type === "status" && ability.trigger === "onCombatStart") {
+                this.showStatusEvent(ability, snapshot);
+                startStatuses = true;
+            }
+        }
+
+        if (startStatuses) {
+            await this.wait(800);
+        }
+
         await this.playCostAbilities(result.abilityEvents ?? [], "onBeforeAttack", snapshot);
 
         // Estados aplicados antes de atacar (ID 80).
@@ -5113,8 +5161,14 @@ export class GameScene extends Phaser.Scene {
 
         this.showFloatingMessage(`${terrain.card.name} terminó.`, "#facc15");
 
-        for (const event of (terrain.auraEvents ?? [])) {
-            if (event.type === "stats") {
+        const events = terrain.auraEvents ?? [];
+
+        // Transformaciones por el fin del Terreno (ID 84 -> Anomalocaris).
+        await this.playTransformEvents(events, "onTerrainChange", snapshot);
+
+        for (const event of events) {
+            // Las mejoras de las transformaciones ya se mostraron arriba.
+            if (event.type === "stats" && event.trigger !== "transform") {
                 this.showStatsEvent(event, snapshot);
             }
         }
@@ -5935,6 +5989,21 @@ export class GameScene extends Phaser.Scene {
         };
     }
 
+    // Producción que debe mostrar una carta: la real (con bonos y Terreno) si está en el tablero.
+    getCreatureDisplayProduction(creature) {
+
+        const owner = this.gameState?.players.find(player =>
+            player.battlefield.includes(creature) ||
+            player.productionZone.includes(creature)
+        );
+
+        if (!owner) {
+            return (creature.production ?? []).map(Number);
+        }
+
+        return getCreatureProduction(creature, owner, { ignoreStun: true });
+    }
+
     // Cambia el número que muestra una carta durante las animaciones.
     bumpCardStat(snapshot, creature, stat, amount) {
 
@@ -6086,6 +6155,44 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    // ¿El resultado trae transformaciones? (ID 83 y 84)
+    hasTransformEvent(result) {
+        return (result.abilityEvents ?? []).some(event => event.type === "transform");
+    }
+
+    // Colocar un Terreno que transforma criaturas: pulso del Terreno y volteo de cartas.
+    async runTerrainPlacement(result, snapshot) {
+
+        const events = result.abilityEvents ?? [];
+
+        // Lo que no depende de las cartas del tablero se dibuja ya.
+        this.drawHand();
+        this.drawPlayer2Hand();
+        this.refreshResourcesPanels();
+        this.drawTerrainSlot();
+        this.refreshGraveyards();
+
+        this.beginAnimationLayer();
+
+        try {
+
+            this.pulseTerrain();
+            await this.wait(600);
+
+            await this.playTransformEvents(events, "onTerrainChange", snapshot);
+
+        } catch (error) {
+            console.error("Error en la animación:", error);
+        } finally {
+            this.combatAnimating = false;
+            this.buildBoard();
+
+            // Las mejoras de las transformaciones ya se mostraron; aquí van las demás (auras).
+            this.showStatEvents(events.filter(e => e.type !== "transform" && e.trigger !== "transform"));
+            this.processRemoteQueue();
+        }
+    }
+
     // Mostrar los recursos ganados por una habilidad sobre su criatura.
     showAbilityGains(ability, snapshot) {
 
@@ -6120,18 +6227,20 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
-    // Mejoras a las aliadas cuando una criatura se debilita (ID 54).
-    // dyingCreatures: las que acaban de caer.
+    // Lo que provoca una criatura al debilitarse: mejoras a las aliadas (ID 54)
+    // o estados a las enemigas (ID 77).
     showDeathBoosts(events, dyingCreatures, snapshot) {
 
         for (const event of events) {
 
-            if (
-                event.type === "stats" &&
-                event.trigger === "onDeath" &&
-                dyingCreatures.includes(event.source)
-            ) {
+            if (event.trigger !== "onDeath" || !dyingCreatures.includes(event.source)) {
+                continue;
+            }
+
+            if (event.type === "stats") {
                 this.showStatsEvent(event, snapshot);
+            } else if (event.type === "status") {
+                this.showStatusEvent(event, snapshot);
             }
         }
     }
@@ -6147,7 +6256,9 @@ export class GameScene extends Phaser.Scene {
 
         event.spent.forEach(({ resource, amount }, index) => {
 
-            const image = PRODUCTION_RESOURCES.find(([key]) => key === resource)?.[1];
+            const image = resource === "gasoline"
+                ? "Combustible"
+                : PRODUCTION_RESOURCES.find(([key]) => key === resource)?.[1];
 
             if (image) {
                 this.showStatChange(base.x, base.y - index * 26, -amount, image);
@@ -6839,6 +6950,14 @@ export class GameScene extends Phaser.Scene {
         for (const event of events) {
 
             if (event.trigger !== "utility") {
+                continue;
+            }
+
+            if (event.type === "terrain") {
+                this.drawTerrainSlot();
+                this.pulseTerrain();
+                this.showFloatingMessage(`${event.card.name} entró al espacio de Terreno.`, "#facc15");
+                shown = true;
                 continue;
             }
 

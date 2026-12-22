@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import changelog from "../changelogs/0.4.txt?raw";
 
 export class MenuScene extends Phaser.Scene {
 
@@ -23,6 +24,14 @@ export class MenuScene extends Phaser.Scene {
         this.createButton(800, 550, "ONLINE", () => {
             this.scene.start("OnlineScene");
         });
+
+        this.add.text(60, 880, "V 0.4", {
+            fontSize: "24px",
+            color: "#ffffff",
+            fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        this.createCornerButton(1460, 865, "NOTAS DE PARCHE", () => this.showChangelogPopup());
     }
 
     createButton(x, y, label, onClick, enabled = true) {
@@ -65,5 +74,191 @@ export class MenuScene extends Phaser.Scene {
             duration: 500,
             onComplete: () => this.message?.destroy()
         });
+    }
+
+    // Botón pequeño para las esquinas.
+    createCornerButton(x, y, label, onClick) {
+
+        const button = this.add.rectangle(x, y, 260, 50, 0x343b4c)
+            .setStrokeStyle(2, 0x78839c)
+            .setInteractive({ useHandCursor: true });
+
+        this.add.text(x, y, label, {
+            fontSize: "18px",
+            color: "#ffffff",
+            fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        button.on("pointerover", () => button.setFillStyle(0x4a5368));
+        button.on("pointerout", () => button.setFillStyle(0x343b4c));
+        button.on("pointerdown", onClick);
+    }
+
+    // Ventana con el texto de las notas de parche (rueda del mouse o barra lateral).
+    // Ventana con el texto de las notas de parche (rueda del mouse o barra lateral).
+    showChangelogPopup() {
+
+        if (this.changelogPopup?.active) {
+            return;
+        }
+
+        const popup = this.add.container(0, 0).setDepth(100);
+        this.changelogPopup = popup;
+
+        // Capa oscura que bloquea los botones del menú.
+        popup.add(this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.75).setInteractive());
+
+        const boxX = 800;
+        const boxY = 450;
+        const boxWidth = 1150;
+        const boxHeight = 904;
+        const boxColor = 0x171923;
+
+        popup.add(
+            this.add.rectangle(boxX, boxY, boxWidth, boxHeight, boxColor, 1)
+                .setStrokeStyle(2, 0x78839c)
+        );
+
+        // Área visible del texto (deja espacio a la derecha para la barra).
+        const viewX = boxX - boxWidth / 2 + 40;
+        const viewY = boxY - boxHeight / 2 + 90;
+        const viewWidth = boxWidth - 100;
+        const viewHeight = boxHeight - 190;
+
+        // El texto vive en un contenedor; el contenedor es el que se mueve y se recorta.
+        const content = this.add.container(0, 0);
+        popup.add(content);
+
+        const text = this.add.text(viewX, viewY, changelog, {
+            fontSize: "18px",
+            color: "#e2e8f0",
+            wordWrap: { width: viewWidth },
+            lineSpacing: 6
+        });
+
+        content.add(text);
+
+        const maskShape = this.make.graphics();
+        maskShape.fillStyle(0xffffff);
+        maskShape.fillRect(viewX, viewY, viewWidth, viewHeight);
+        content.setMask(maskShape.createGeometryMask());
+
+        // Respaldo: franjas del color del fondo arriba y abajo del área visible.
+        const boxTop = boxY - boxHeight / 2 + 2;
+        const boxBottom = boxY + boxHeight / 2 - 2;
+        const viewBottom = viewY + viewHeight;
+
+        popup.add([
+            this.add.rectangle(boxX, (boxTop + viewY) / 2, boxWidth - 4, viewY - boxTop, boxColor, 1),
+            this.add.rectangle(boxX, (viewBottom + boxBottom) / 2, boxWidth - 4, boxBottom - viewBottom, boxColor, 1)
+        ]);
+
+        // El título va por encima de la franja superior.
+        popup.add(this.add.text(boxX, boxY - boxHeight / 2 + 40, "NOTAS DE PARCHE — V 0.4", {
+            fontSize: "28px",
+            color: "#ffffff",
+            fontStyle: "bold"
+        }).setOrigin(0.5));
+
+        const maxScroll = Math.max(0, text.height - viewHeight);
+        let scrollY = 0;
+
+        // ---------------- Barra de desplazamiento ----------------
+        const scrollbarX = boxX + boxWidth / 2 - 30;
+        const scrollbarWidth = 12;
+
+        popup.add(
+            this.add.rectangle(scrollbarX, viewY + viewHeight / 2, scrollbarWidth, viewHeight, 0x252a38)
+                .setStrokeStyle(1, 0x78839c)
+        );
+
+        const thumbHeight = text.height > 0
+            ? Math.min(viewHeight, Math.max(40, viewHeight * (viewHeight / text.height)))
+            : viewHeight;
+
+        const thumbTravel = viewHeight - thumbHeight;
+
+        const thumb = this.add.rectangle(
+            scrollbarX, viewY + thumbHeight / 2,
+            scrollbarWidth, thumbHeight,
+            0x78839c
+        ).setInteractive({ useHandCursor: true });
+
+        popup.add(thumb);
+
+        const updateScroll = (newScrollY) => {
+
+            scrollY = Phaser.Math.Clamp(newScrollY, 0, maxScroll);
+            content.y = -scrollY;
+
+            const ratio = maxScroll > 0 ? scrollY / maxScroll : 0;
+            thumb.y = viewY + thumbHeight / 2 + ratio * thumbTravel;
+        };
+
+        // Arrastre del pulgar.
+        let dragging = false;
+        let dragOffsetY = 0;
+
+        thumb.on("pointerdown", (pointer) => {
+            dragging = true;
+            dragOffsetY = pointer.y - thumb.y;
+        });
+
+        const onPointerMove = (pointer) => {
+
+            if (!dragging) {
+                return;
+            }
+
+            const minY = viewY + thumbHeight / 2;
+            const maxY = viewY + viewHeight - thumbHeight / 2;
+            const newY = Phaser.Math.Clamp(pointer.y - dragOffsetY, minY, maxY);
+
+            const ratio = thumbTravel > 0 ? (newY - minY) / thumbTravel : 0;
+
+            updateScroll(ratio * maxScroll);
+        };
+
+        const stopDrag = () => {
+            dragging = false;
+        };
+
+        const onWheel = (pointer, over, deltaX, deltaY) => {
+            updateScroll(scrollY + deltaY);
+        };
+
+        this.input.on("pointermove", onPointerMove);
+        this.input.on("pointerup", stopDrag);
+        this.input.on("pointerupoutside", stopDrag);
+        this.input.on("wheel", onWheel);
+
+        // ---------------- Cerrar ----------------
+        const closeY = boxY + boxHeight / 2 - 45;
+
+        const closeButton = this.add.rectangle(boxX, closeY, 200, 50, 0x343b4c)
+            .setStrokeStyle(2, 0x78839c)
+            .setInteractive({ useHandCursor: true });
+
+        const closeText = this.add.text(boxX, closeY, "CERRAR", {
+            fontSize: "20px",
+            color: "#ffffff",
+            fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        closeButton.on("pointerover", () => closeButton.setFillStyle(0x4a5368));
+        closeButton.on("pointerout", () => closeButton.setFillStyle(0x343b4c));
+
+        closeButton.on("pointerdown", () => {
+            this.input.off("pointermove", onPointerMove);
+            this.input.off("pointerup", stopDrag);
+            this.input.off("pointerupoutside", stopDrag);
+            this.input.off("wheel", onWheel);
+
+            maskShape.destroy();
+            popup.destroy();
+            this.changelogPopup = null;
+        });
+
+        popup.add([closeButton, closeText]);
     }
 }

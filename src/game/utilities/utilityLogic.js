@@ -135,11 +135,22 @@ const UTILITY_TEMPLATES = {
         }
 
         return events;
-    }
+    },
+
+    // Crea un Terreno "fantasma" (ID 2). La colocación la hace setupGame.js (summonTerrain).
+    summonGhostTerrain({ summonTerrain }, params) {
+
+        if (!summonTerrain) {
+            return [];
+        }
+
+        // Todo se etiqueta "utility" para que se anime junto al resto del efecto.
+        return summonTerrain(params.terrain).map(event => ({ ...event, trigger: "utility" }));
+    },
 };
 
 // Ejecuta los efectos de una utilidad. Devuelve los eventos (no retira criaturas caídas).
-export function runUtilityEffects(gameState, owner, card) {
+export function runUtilityEffects(gameState, owner, card, tools = {}) {
 
     const events = [];
 
@@ -152,7 +163,7 @@ export function runUtilityEffects(gameState, owner, card) {
             continue;
         }
 
-        events.push(...template({ gameState, owner, card }, effect.params ?? {}));
+        events.push(...template({ gameState, owner, card, ...tools }, effect.params ?? {}));
     }
 
     return events;

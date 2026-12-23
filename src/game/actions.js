@@ -7,7 +7,8 @@
 
 import {
     startTaming, continueTaming, placeTamedCreature, placeFirstCreature, placeTerrain,
-    craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility
+    craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility,
+    useGrinder
 } from "./setupGame.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
@@ -83,6 +84,10 @@ export function applyAction(gameState, action) {
             result = activateUtility(gameState, action.handIndex);
             break;
 
+        case "grind":
+            result = useGrinder(gameState, action.resource);
+            break;
+
         case "endTurn": {
             if (gameState.gameOver) {
                 return { ok: false, result: { gameOver: true, winner: gameState.winner } };
@@ -127,6 +132,7 @@ export function stateSummary(gameState) {
             tamingSlot: player.tamingSlot?.name ?? null,
             moved: player.hasMovedCreature,
             activeUsed: player.activeUsed ?? {},
+            grinderUsed: Boolean(player.grinderUsed),
         }))
     };
 }

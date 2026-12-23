@@ -98,7 +98,9 @@ const BANNED_CREATURES = new Set([
     "Compsognathus",
     "Gallimimus",
     "Plesiosaurus",
-    "Megalodon"
+    "Megalodon",
+    "Diplodocus",
+    "Cretotrigona Obrera"
 ]);
 
 // Utilidades que NO pueden aparecer en un mazo procedural (por nombre).

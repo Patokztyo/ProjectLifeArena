@@ -20,6 +20,7 @@ const VALIDATORS = {
         (a.slotIndex == null || isIndex(a.slotIndex, 3)),
     sacrifice: a => isPlace(a.carrier) && isPlace(a.target),
     activate: a => isPlace(a.carrier),
+    grind: a => ["wood", "stone", "hide"].includes(a.resource),
     move: a => isPlace(a.from) && isPlace(a.to),
     endTurn: () => true
 };

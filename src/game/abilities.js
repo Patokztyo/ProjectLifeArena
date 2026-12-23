@@ -1210,9 +1210,9 @@ function swapEnemyZonesTemplate() {
 
 // EVENTO (ID 74): además de su producción, genera 1 recurso aleatorio de los 8.
 // params: { amount? }
-function randomProductionTemplate() {
+function randomProductionTemplate(trigger = "onProduction") {
     return {
-        trigger: "onProduction",
+        trigger,
 
         run({ owner, creature }, params) {
 
@@ -1224,7 +1224,76 @@ function randomProductionTemplate() {
                 return null;
             }
 
-            return { type: "production", trigger: "onProduction", playerId: owner.id, creature, gains };
+            return { type: "production", trigger, playerId: owner.id, creature, gains };
+        }
+    };
+}
+
+// EVENTO (ID 92): (opcionalmente paga un costo y) invoca una criatura en el primer
+// espacio vacío del Campo de Batalla (0-1-2). Solo invoca una por activación.
+// params: { creature: "Nombre exacto en el CSV", cost?, zone?, condition? }
+function summonCreatureTemplate(trigger) {
+    return {
+        trigger,
+
+        run(ctx, params) {
+
+            const { gameState, owner, creature, summonCreature } = ctx;
+
+            if (!summonCreature || Number(creature.health) <= 0 || !canAct(creature)) {
+                return null;
+            }
+
+            if (params.zone && creature.boardZone !== params.zone) {
+                return null;
+            }
+
+            if (!conditionMet(params.condition, ctx)) {
+                return null;
+            }
+
+            if (!gameState?.creatures.some(card => card.name === params.creature)) {
+                console.warn(`summon: no existe la criatura "${params.creature}" en el CSV.`);
+                return null;
+            }
+
+            // Primer espacio vacío, de inicio a fin.
+            let slot = -1;
+
+            for (let i = 0; i < 3; i++) {
+                if (!owner.battlefield[i]) {
+                    slot = i;
+                    break;
+                }
+            }
+
+            if (slot === -1) {
+                return null;
+            }
+
+            // Sin recursos suficientes no se activa ni se gasta nada.
+            if (params.cost && !spendResources(owner, params.cost)) {
+                return null;
+            }
+
+            const events = params.cost
+                ? [{
+                    type: "spend",
+                    trigger,
+                    playerId: owner.id,
+                    creature,
+                    source: creature,
+                    spent: Object.entries(params.cost).map(([resource, amount]) => ({ resource, amount }))
+                }]
+                : [];
+
+            events.push(
+                ...summonCreature(params.creature, slot).map(event =>
+                    event.type === "summon" ? { ...event, trigger, source: creature } : event
+                )
+            );
+
+            return events;
         }
     };
 }
@@ -1787,6 +1856,8 @@ const TEMPLATES = {
     summonTerrainOnEnter: summonTerrainOnEnterTemplate(),
     randomStatusOnHit:    randomStatusOnHitTemplate(),
     poisonFromDamage:     poisonFromDamageTemplate(),
+    randomProductionOnSummon: randomProductionTemplate("onSummoned"),
+    summonOnCombatStart:      summonCreatureTemplate("onCombatStart"),
 };
 
 // ---------------------------------------------------------
@@ -1908,8 +1979,13 @@ const CREATURE_ABILITIES = {
   87: [{ template: "randomStatusOnHit", params: { options: [{ status: "burn", amount: 3 }, { status: "freeze" }] } }],
   88: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetType: "Acuático", stats: { health: 2 } } }],
   89: [{ template: "boostOnEnterBoard", params: { targets: "allies", targetZone: "any", targetType: "Acuático", stats: { attack: 2 } } }],
-  90: [{ template: "boostOnCombatStart", params: { cost: { egg: 1 }, targets: "allies", targetZone: "battlefield", targetType: "Acuático", stats: { health: 3 } } }],
+  90: [{ template: "boostOnCombatStart", params: { cost: { egg: 2 }, targets: "allies", targetZone: "battlefield", targetType: "Acuático", stats: { health: 3 } } }],
   91: [{ template: "poisonFromDamage", params: {} }],
+  92: [{ template: "summonOnCombatStart", params: { creature: "Cretotrigona Obrera", cost: { berry: 2, meat: 2 } } }],
+  93: [
+        { template: "randomProductionOnSummon", params: { amount: 1 } },
+        { template: "healthPerRound", params: { zone: "any", amount: -1 } }
+  ],
 
   //Ejemplos de Status
   //  99: [{ template: "statusOnHit", params: { status: "burn", amount: 3 } }],   // "Aplica 3 Quemadura al objetivo"

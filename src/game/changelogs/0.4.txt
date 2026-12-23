@@ -5,7 +5,12 @@ Las cartas de utilidad se dividen en tres grupos.
 -EVENTO: Cartas de efecto instantáneo con efectos variados.
 -CONSUMIBLE: Cartas de efecto instantáneo, generalmente de beneficio para el bando aliado.
 
-Estas cartas son gestionadas por un nuevo recurso, el COMBUSTIBLE. Fabricar este nuevo recurso permitirá ejecutar este nuevo tipo de cartas.
+Nuevo recurso: COMBUSTIBLE. Fabricar este nuevo recurso permitirá ejecutar este nuevo tipo de cartas.
+
+===NUEVA MECÁNICA: PICADORA===
+
+Cada jugador puede utilizarla una vez por partida para conseguir recursos básicos a cambio de salud cuando su partida se haya atascado por falta de estos.
+Más funciones para este objeto vendrán a futuro.
 
 ===NUEVAS CARTAS===
 
@@ -13,6 +18,7 @@ Criaturas
 -Gigantophis - Legendaria
 -Edmontonia - Legendaria
 -Edestus - Legendaria
+-Cretotrigona - Épica
 -Anomalocaris - Rara
 -Bungartis - Rara
 -Pulmonoscorpius - Rara
@@ -26,14 +32,17 @@ Herramientas
 ===CAMBIOS GENERALES===
 
 -Cambiados los nombres de Rex y Pachy por Tyrannosaurus Rex y Pachycephalosaurus.
--Compsognathus, Gallimimus, Megalodon y Plesiosaurus fuera de la rotación de cartas, rebalance en camino.
--Agregados Combustible y lanza Compuesta al Menú de Fabricación.
+-Compsognathus, Gallimimus, Megalodon, Diplodocus y Plesiosaurus fuera de la rotación de cartas, rebalance en camino.
+-Combustible y Lanza Compuesta se incorporan al Menú de Fabricación.
 -Redistribuido el Espacio de Domesticación para alojar a las cartas en proceso de doma.
 -Añadido espacio de Terreno en el tablero.
--Añadido un medidor de Combustible para cada jugador.
+-Añadido un medidor de Combustible y Picadora para cada jugador.
 -Cambio de distribución en múltiples elementos de la interfaz.
 
 ===CAMBIOS DE BALANCE===
+
+Jugador
+-Salud 20 > 25.
 
 Mazo
 -Tamaño del mazo 40 > 60.
@@ -90,6 +99,14 @@ Yutyrannus
 
 Hyaenodon
 -Habilidad: Aumenta +2 [Ataque] por cada [Hyaenodon] aliado en el tablero > Aumenta +3 [Ataque] por cada [Hyaenodon] aliado en el tablero. Al derrotar a un objetivo aumenta +2 [Salud].
+
+Palaeoctopus
+-Producción
+--Polímero 1 > 2.
+--Piel 0 > 2.
+
+Dire Bear
+-Producción de Piel 1 > 3.
 
 Onyc
 -Producción de carne 2 > 1.

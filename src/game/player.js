@@ -2,7 +2,7 @@ export function createPlayer(id) {
     return {
         name: "",
         id: id,
-        health: 20,
+        health: 25,
         damage: 0,
         turn: 0,
 

@@ -1,7 +1,7 @@
 ﻿Nombre,Rareza,Tipo,Duración,Costo,Efecto,ID
 Precámbrico,0,Terreno,3,1,"[Invertebrados] aumentan +1 [Salud] por ronda, el resto de cartas pierden -1.",0
 Cámbrico,1,Terreno,3,2,[Comunes] aumentan +1 [Salud] y +1 [Ataque].,1
-Chicxulub,4,Evento,,5,[Dinosaurios] pierden 50% de su [Salud]. Genera [Cráter de Chicxulub] como [Terreno].,2
+Chicxulub,4,Evento,,5,[Dinosaurios] pierden 50% de su [Salud]. [Invoca] [Cráter de Chicxulub] como [Terreno].,2
 Envío de Suministros,2,Evento,,3,Otorga +2 de cada recurso.,3
 Ordovícico,2,Terreno,3,3,[Peces] aumentan +2 [Salud] y +1 [Ataque].,4
 Tsunami,2,Evento,,3,[Terrestres] pierden -3 [Salud].,5

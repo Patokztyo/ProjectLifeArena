@@ -1079,6 +1079,44 @@ function summonTerrain(gameState, owner, name, creature) {
     ];
 }
 
+// Invoca una criatura "fantasma" en un espacio vacío del Campo de Batalla.
+// No va al Cementerio al caer. Devuelve los eventos (el primero es el de la invocación).
+function summonCreature(gameState, owner, name, slot) {
+
+    const template = gameState.creatures.find(card => card.name === name);
+
+    if (!template || owner.battlefield[slot]) {
+        return [];
+    }
+
+    // Copia propia: no es una carta del mazo.
+    const creature = { ...template, production: [...(template.production ?? [])], ghost: true };
+
+    creature.baseAttack = Number(creature.attack);
+    creature.baseHealth = Number(creature.health);
+
+    enterZone(creature, "battlefield");
+    owner.battlefield[slot] = creature;
+
+    // Estadísticas con las que aparece, para animarla.
+    const stats = { attack: Number(creature.attack), health: Number(creature.health) };
+
+    const entryEvents = [
+        ...triggerAbilities(creature, "onEnterBoard", {
+            owner,
+            gameState,
+            summonTerrain: terrainName => summonTerrain(gameState, owner, terrainName, creature)
+        }),
+        ...triggerAbilities(creature, "onSummoned", { owner, gameState }),
+        ...refreshAuras(owner)
+    ].map(event => ({ ...event, trigger: "summon", cause: creature }));
+
+    return [
+        { type: "summon", playerId: owner.id, creature, zone: "battlefield", slot, stats },
+        ...entryEvents
+    ];
+}
+
 // Colocar la primera criatura del jugador sin domesticarla.
 // Solo se permite con una criatura común.
 export function placeFirstCreature(gameState, handIndex, zone, slotIndex = null) {
@@ -1681,7 +1719,8 @@ export function resolveBattlefieldCombat(gameState) {
         for (const creature of boardCreatures(player)) {
             abilityEvents.push(...triggerAbilities(creature, "onCombatStart", {
                 gameState,
-                owner: player
+                owner: player,
+                summonCreature: (name, slot) => summonCreature(gameState, player, name, slot)
             }));
         }
     }
@@ -2529,6 +2568,55 @@ export function craftPlayerItem(gameState, itemName, slotIndex = null) {
     return result;
 }
 
+// Picadora: pierdes Salud a cambio de recursos básicos.
+export const GRINDER_RESOURCES = ["wood", "stone", "hide"];
+export const GRINDER_AMOUNT = 5;
+export const GRINDER_HEALTH_COST = 5;
+
+export function useGrinder(gameState, resource) {
+
+    const player = gameState.currentPlayer;
+
+    if (!player) {
+        return { success: false, message: "No hay un jugador activo." };
+    }
+
+    if (!GRINDER_RESOURCES.includes(resource)) {
+        return { success: false, message: "Ese recurso no se puede obtener en la Picadora." };
+    }
+
+    // No puede matar a quien la usa.
+    if (player.health <= GRINDER_HEALTH_COST) {
+        return { success: false, message: `Necesitas más de 5 de Salud para usar la Picadora.` };
+    }
+
+    if ((player.resources[resource] ?? 0) > 0) {
+        return { success: false, message: "Solo puedes pedir un recurso del que tengas 0." };
+    }
+
+    if (player.grinderUsed) {
+        return { success: false, message: "Ya usaste la Picadora en esta partida." };
+    }
+
+    const { amountAdded } = addResource(player, resource, GRINDER_AMOUNT);
+
+    if (!amountAdded) {
+        return { success: false, message: "Ya tienes el máximo de ese recurso." };
+    }
+
+    player.health -= GRINDER_HEALTH_COST;
+
+    player.grinderUsed = true;
+
+    return {
+        success: true,
+        resource,
+        amountAdded,
+        healthLost: GRINDER_HEALTH_COST,
+        message: `Perdiste ${GRINDER_HEALTH_COST} de Salud y obtuviste ${amountAdded}.`
+    };
+}
+
 function sendToGraveyard(player, card, gameState = null) {
 
     // Vuelve a sus valores normales al salir del tablero.
@@ -2543,8 +2631,11 @@ function sendToGraveyard(player, card, gameState = null) {
     card.transformed = false;
     clearStatuses(card);
 
-    player.graveyard.push(card);
-    player.extraDraws = (player.extraDraws ?? 0) + 1;
+    // Las cartas invocadas desaparecen: no van al Cementerio ni dan carta extra
+    if (!card.ghost) {
+        player.graveyard.push(card);
+        player.extraDraws = (player.extraDraws ?? 0) + 1;
+    }
 
     // Su habilidad "al retirarse" es la de la forma con la que murió.
     const deathEvents = triggerAbilities(card, "onDeath", { owner: player, gameState });

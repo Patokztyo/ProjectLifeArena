@@ -3,6 +3,7 @@ import { GameScene } from "./game/scenes/gameScene";
 import { MenuScene } from "./game/scenes/menuScene";
 import { NameScene } from "./game/scenes/nameScene";
 import { OnlineScene } from "./game/scenes/onlineScene";
+import { DeckBuilderScene } from "./game/scenes/deckBuilderScene";
 
 const config = {
     type: Phaser.AUTO,
@@ -24,7 +25,7 @@ const config = {
         baseURL: import.meta.env.BASE_URL.replace(/\/$/, "")
     },
 
-    scene: [MenuScene, NameScene, OnlineScene, GameScene]
+    scene: [MenuScene, NameScene, OnlineScene, DeckBuilderScene, GameScene]
 };
 
 const game = new Phaser.Game(config);

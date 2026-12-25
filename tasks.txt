@@ -1,3 +1,7 @@
+Pendientes
+-Añadir visual para la cantidad de cartas perdidas.
+-Cambiar los tipos de dieta a tipos separados en lugar de ser un tipo fijo.
+
 Roadmap
 -Deck Builder.
 --Base de Datos.
@@ -5,5 +9,5 @@ Roadmap
 -Jugar contra CPU.
 -Modo Rogue-Like.
 
--Inventarse una mecánica para evitar trabas de gameplay relacionado a no tener recursos.
--Añadir visual para la cantidad de cartas perdidas.
+Conceptos
+-Mecánica de llamar cartas de criaturas.

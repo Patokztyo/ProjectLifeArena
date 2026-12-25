@@ -3,6 +3,7 @@ import { Server } from "socket.io";
 import { createRoomManager } from "./rooms.js";
 import { createGameSession } from "./game.js";
 import { DEFAULT_DECK } from "./deckIds.js";
+import { sanitizeCustomDeck } from "./customDeck.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_NAME_LENGTH = 12;
@@ -76,6 +77,7 @@ function sendLobby(room, onlyPlayerId = null) {
             code: room.code,
             youIndex: index,
             deckId: player.deckId ?? DEFAULT_DECK,
+            deckName: player.customDeck?.name ?? null,
             players: room.players.map(other => ({ name: other.name }))
         });
     });
@@ -87,7 +89,7 @@ function startGame(room) {
     room.game = createGameSession(
         room.players.map(player => player.id),
         Math.random,
-        room.players.map(player => player.deckId ?? DEFAULT_DECK)
+        room.players.map(player => player.customDeck ?? player.deckId ?? DEFAULT_DECK)
     );
 
     for (const player of room.players) {
@@ -195,11 +197,24 @@ io.on("connection", (socket) => {
         sendLobby(result.room);
     });
 
-    // Cada jugador elige SU mazo; el rival no ve cuál es.
+    // Cada jugador elige SU mazo; el rival no ve cuál es en el lobby.
     socket.on("room:deck", (payload, ack) => {
 
         const reply = typeof ack === "function" ? ack : () => {};
-        const result = rooms.setDeck(socket.id, payload?.deckId);
+
+        let custom = null;
+
+        if (payload?.custom !== undefined) {
+
+            custom = sanitizeCustomDeck(payload.custom);
+
+            if (!custom) {
+                reply({ ok: false, error: "INVALID_DECK" });
+                return;
+            }
+        }
+
+        const result = rooms.setDeck(socket.id, payload?.deckId, custom);
 
         if (!result.ok) {
             reply({ ok: false, error: result.error });

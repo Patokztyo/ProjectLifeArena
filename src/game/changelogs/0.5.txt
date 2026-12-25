@@ -1,0 +1,41 @@
+===NUEVA FUNCIÓN: CREADOR DE MAZOS===
+Permite crear, editar y compartir hasta 5 mazos por usuario.
+
+===NUEVA MECÁNICA: ADRENALINA===
+
+
+===NUEVAS CARTAS===
+Sivatherium - Rara
+Muttaburrasaurus - Rara
+Ambulocetus - Poco Común
+Kentriodon - Poco Común
+Diadema - Común
+Godsilia - Común
+
+===CAMBIOS GENERALES===
+-Añadida la selección de mazo en modo Local.
+-Eliminados los mazos pre fabricados.
+
+===Cambios de Balance===
+Gallimimmus
+-Nueva Habilidad: Al tener [Terreno] activo consigue 3 [Adrenalina] al terminar turno.
+-Inconsciencia 15 > 25.
+
+Plesiosaurus
+-Nueva Habilidad: Al colocarse en el tablero consigue 2 [Adrenalina] por cada aliado en el tablero.
+-Salud 8 > 7.
+-Inconsciencia 85 > 80.
+
+Trilobite
+-Rareza: Poco Común > Común.
+-Salud 4 > 3.
+-Producción
+    -Metal 1 > 0.
+    -Baya 0 > 1.
+    -Carne 0 > 1.
+
+Dimorphodon
+-Producción de Piel 1 > 2.
+
+Ichthyosaurus
+-Inconsciencia 15 > 20.

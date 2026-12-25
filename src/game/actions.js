@@ -108,7 +108,7 @@ export function applyAction(gameState, action) {
 export function stateSummary(gameState) {
 
     const names = list => list.map(card => card?.name ?? null);
-    const board = list => list.map(card => card ? [card.name, card.health, card.attack] : null);
+    const board = list => list.map(card => card ? [card.name, card.health, card.attack, card.counters?.adrenaline ?? 0] : null);
 
     return {
         turn: gameState.turnNumber,

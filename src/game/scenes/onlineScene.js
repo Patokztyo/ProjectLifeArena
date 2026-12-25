@@ -1,6 +1,9 @@
 import Phaser from "phaser";
 import { getSocket, disconnectSocket, request } from "../network";
 import { DECK_OPTIONS } from "../decks";
+import { listDecks, validateDeck } from "../deckStore.js";
+import { loadCreatures } from "../creatures/loadCreatures.js";
+import { loadUtilities } from "../utilities/loadUtilities.js";
 
 const MAX_NAME_LENGTH = 12;
 const CODE_LENGTH = 4;
@@ -42,6 +45,10 @@ export class OnlineScene extends Phaser.Scene {
         this.viewObjects = [];
         this.inputs = [];
 
+        this.selectedSavedId = null;   // id del mazo guardado elegido en esta sala
+        this.catalog = null;
+        this.loadCatalog();
+
         this.add.text(800, 130, "MODO ONLINE", {
             fontSize: "48px",
             color: "#ffffff",
@@ -60,7 +67,7 @@ export class OnlineScene extends Phaser.Scene {
             fontSize: "14px"
         }).setOrigin(0.5);
 
-        this.add.text(60, 880, "V 0.4", {
+        this.add.text(60, 880, "V 0.5", {
             fontSize: "24px",
             color: "#ffffff",
             fontStyle: "bold"
@@ -286,7 +293,7 @@ export class OnlineScene extends Phaser.Scene {
 
             // Cada jugador ve solo SU botón de mazo.
             if (player && index === room.youIndex) {
-                this.addDeckSelector(1165, y, room);
+                this.addDeckSelector(1190, y, room);
             }
 
             if (!player) {
@@ -552,15 +559,70 @@ export class OnlineScene extends Phaser.Scene {
         this.setMessage("");
     }
 
+        // Catálogo para validar los mazos guardados (se carga una vez al abrir la escena).
+    async loadCatalog() {
+
+        try {
+            const [creatures, utilities] = await Promise.all([loadCreatures(), loadUtilities()]);
+            this.catalog = { creatures, utilities };
+        } catch (error) {
+            console.error("No se pudo cargar el catálogo:", error);
+            this.catalog = { creatures: [], utilities: [] };
+        }
+
+        // Si ya estábamos en el lobby, se vuelve a dibujar con los mazos disponibles.
+        if (this.sys.isActive() && this.view === "lobby" && this.room) {
+            this.showView("lobby");
+        }
+    }
+
+    // Solo los mazos guardados que cumplen todas las reglas.
+    getSavedDecks() {
+
+        if (!this.catalog) {
+            return [];
+        }
+
+        return listDecks().filter(deck =>
+            validateDeck(deck, this.catalog.creatures, this.catalog.utilities).valid
+        );
+    }
+
+    // Prearmados + guardados válidos.
+    getDeckOptions() {
+
+        const presets = DECK_OPTIONS.map(deck => ({ id: deck.id, name: deck.name, saved: null }));
+
+        const saved = this.getSavedDecks().map(deck => ({
+            id: `saved:${deck.id}`,
+            name: deck.name,
+            saved: deck
+        }));
+
+        return [...presets, ...saved];
+    }
+
+    isOptionSelected(option, room) {
+        return option.saved
+            ? room.deckId === "custom" && this.selectedSavedId === option.saved.id
+            : room.deckId === option.id;
+    }
+
+    shorten(text, max) {
+        return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+    }
+
     // Botón para preseleccionar el mazo (solo el propio).
     addDeckSelector(x, y, room) {
 
-        const current = DECK_OPTIONS.find(deck => deck.id === room.deckId) ?? DECK_OPTIONS[0];
+        const current = room.deckId === "custom"
+            ? { name: `★ ${room.deckName ?? "Mi mazo"}` }
+            : DECK_OPTIONS.find(deck => deck.id === room.deckId) ?? DECK_OPTIONS[0];
 
-        const button = this.track(this.add.rectangle(x, y, 190, 48, 0x343b4c)
+        const button = this.track(this.add.rectangle(x, y, 240, 48, 0x343b4c)
             .setInteractive({ useHandCursor: true }));
 
-        this.track(this.add.text(x, y, `${current.name} ▼`, {
+        this.track(this.add.text(x, y, `${this.shorten(current.name, 20)} ▼`, {
             fontSize: "16px",
             color: "#ffffff",
             fontStyle: "bold"
@@ -571,7 +633,7 @@ export class OnlineScene extends Phaser.Scene {
         button.on("pointerdown", () => this.toggleDeckMenu(x, y, room));
     }
 
-    // Lista desplegable con los mazos disponibles.
+    // Lista desplegable: mazos prearmados y, debajo, los guardados (★).
     toggleDeckMenu(x, y, room) {
 
         if (this.deckMenu) {
@@ -583,43 +645,72 @@ export class OnlineScene extends Phaser.Scene {
         const menu = this.track(this.add.container(0, 0));
         this.deckMenu = menu;
 
-        DECK_OPTIONS.forEach((deck, index) => {
+        const options = this.getDeckOptions();
 
-            const optionY = y + 50 + index * 44;
-            const selected = deck.id === room.deckId;
+        options.forEach((option, index) => {
 
-            const row = this.add.rectangle(x, optionY, 190, 40, selected ? 0x343b4c : 0x252a38)
+            const optionY = y + 46 + index * 38;
+            const selected = this.isOptionSelected(option, room);
+
+            const row = this.add.rectangle(x, optionY, 240, 34, selected ? 0x343b4c : 0x252a38)
                 .setInteractive({ useHandCursor: true });
 
-            const label = this.add.text(x, optionY, deck.name, {
-                fontSize: "16px",
-                color: "#ffffff",
-                fontStyle: selected ? "bold" : "normal"
-            }).setOrigin(0.5);
+            const label = this.add.text(
+                x, optionY,
+                this.shorten(option.saved ? `★ ${option.name}` : option.name, 22),
+                {
+                    fontSize: "16px",
+                    color: "#ffffff",
+                    fontStyle: selected ? "bold" : "normal"
+                }
+            ).setOrigin(0.5);
 
             row.on("pointerdown", () => {
                 this.deckMenu?.destroy();
                 this.deckMenu = null;
-                this.chooseDeck(deck.id);
+                this.chooseDeck(option);
             });
 
             menu.add([row, label]);
         });
+
+        if (!options.some(option => option.saved)) {
+
+            menu.add(this.add.text(x, y + 46 + options.length * 38, "Sin mazos válidos guardados", {
+                fontSize: "13px",
+                color: "#94a3b8"
+            }).setOrigin(0.5));
+        }
     }
 
     // El servidor responde con "room:lobby" (con el mazo ya guardado).
-    async chooseDeck(deckId) {
+    async chooseDeck(option) {
 
-        if (deckId === this.room?.deckId) {
+        if (!this.room || this.isOptionSelected(option, this.room)) {
             return;
         }
 
-        const result = await request(this.socket, "room:deck", { deckId });
+        const payload = option.saved
+            ? {
+                custom: {
+                    name: option.saved.name,
+                    creatures: option.saved.creatures,
+                    utilities: option.saved.utilities
+                }
+            }
+            : { deckId: option.id };
+
+        // Se anota antes de enviar: "room:lobby" puede llegar antes que la respuesta.
+        const previous = this.selectedSavedId;
+        this.selectedSavedId = option.saved?.id ?? null;
+
+        const result = await request(this.socket, "room:deck", payload);
 
         if (!this.sys.isActive() || result.ok) {
             return;
         }
 
+        this.selectedSavedId = previous;
         this.setMessage(ERROR_MESSAGES[result.error] ?? "No se pudo cambiar el mazo.");
     }
 

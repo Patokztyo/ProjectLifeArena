@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import changelog from "../changelogs/0.4.txt?raw";
+import changelog from "../changelogs/0.5.txt?raw";
 
 export class MenuScene extends Phaser.Scene {
 
@@ -11,7 +11,7 @@ export class MenuScene extends Phaser.Scene {
 
         this.cameras.main.setBackgroundColor("#171923");
 
-        this.add.text(800, 260, "SELECCIONA MODO DE JUEGO", {
+        this.add.text(800, 260, "PROJECT LIFE ARENA", {
             fontSize: "56px",
             color: "#ffffff",
             fontStyle: "bold"
@@ -25,7 +25,11 @@ export class MenuScene extends Phaser.Scene {
             this.scene.start("OnlineScene");
         });
 
-        this.add.text(60, 880, "V 0.4", {
+        this.createButton(800, 650, "GESTIONAR MAZOS", () => {
+            this.scene.start("DeckBuilderScene");
+        });
+
+        this.add.text(60, 880, "V 0.5", {
             fontSize: "24px",
             color: "#ffffff",
             fontStyle: "bold"
@@ -154,7 +158,7 @@ export class MenuScene extends Phaser.Scene {
         ]);
 
         // El título va por encima de la franja superior.
-        popup.add(this.add.text(boxX, boxY - boxHeight / 2 + 40, "NOTAS DE PARCHE — V 0.4", {
+        popup.add(this.add.text(boxX, boxY - boxHeight / 2 + 40, "NOTAS DE PARCHE — V 5", {
             fontSize: "28px",
             color: "#ffffff",
             fontStyle: "bold"

@@ -19,6 +19,7 @@ import {
 import { runUtilityEffects } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, clearStatuses, advanceStatuses } from "./statusEffects";
 import { random, setSeed } from "./random.js";
+import { clearCounters, takeDeathCounters } from "./combatComplements.js";
 
 const RESOURCE_ORDER = [
     "wood",
@@ -1677,6 +1678,86 @@ function resolveOverkill(gameState, defeatedCreatures, abilityEvents) {
     return overflows;
 }
 
+// Adrenalina: una criatura que cae en combate por el golpe de otra le devuelve a esa
+// agresora daño igual a su adrenalina. Se resuelve cuando ya cayeron todas las
+// derrotadas (y el daño sobrante). Si la agresora también cayó, no se activa.
+// Devuelve los golpes para animarlos; si la agresora cae, se añade a defeatedCreatures.
+function resolveAdrenaline(gameState, defeatedCreatures, abilityEvents) {
+
+    const hits = [];
+
+    // Copia: las que caigan por adrenalina no encadenan otra.
+    for (const defeat of [...defeatedCreatures]) {
+
+        const adrenaline = takeDeathCounters(defeat.creature)?.adrenaline ?? 0;
+        const { killer, killerOwner } = defeat;
+
+        // Sin adrenalina, o sin criatura asesina (herramientas, estados, terreno...).
+        if (!(adrenaline > 0) || !killer || !killerOwner) {
+            continue;
+        }
+
+        // La agresora debe seguir en pie en el tablero.
+        if (!boardCreatures(killerOwner).includes(killer) || Number(killer.health) <= 0) {
+            continue;
+        }
+
+        const carrierOwner = gameState.players.find(player => player.id === defeat.playerId);
+
+        // Sin fuente: no suma el % infligido de la caída, y las reducciones
+        // condicionadas al atacante (Brontosaurus) no aplican. Las demás sí.
+        const damage = calculateHitDamage(adrenaline, null, carrierOwner, killer, killerOwner);
+
+        killer.health = Number(killer.health) - damage;
+
+        const hit = {
+            carrier: defeat.creature,
+            carrierPlayerId: defeat.playerId,
+            target: killer,
+            targetPlayerId: killerOwner.id,
+            adrenaline,
+            damage,
+            defeated: false
+        };
+
+        hits.push(hit);
+
+        if (killer.health > 0) {
+            continue;
+        }
+
+        // ¿Evita caer?
+        const saved = triggerAbilities(killer, "onWouldDie", { gameState, owner: killerOwner });
+
+        if (saved.length > 0) {
+            abilityEvents.push(...saved);
+            continue;
+        }
+
+        const zone = killerOwner.battlefield.includes(killer) ? "battlefield" : "productionZone";
+        const slot = killerOwner[zone].indexOf(killer);
+
+        killerOwner[zone][slot] = null;
+        abilityEvents.push(...sendToGraveyard(killerOwner, killer, gameState));
+
+        hit.defeated = true;
+
+        // overkill: 0 -> no activa el daño sobrante.
+        defeatedCreatures.push({
+            playerId: killerOwner.id,
+            creature: killer,
+            zone,
+            slot,
+            cause: "adrenaline",
+            overkill: 0,
+            killer: null,
+            killerOwner: null
+        });
+    }
+
+    return hits;
+}
+
 // Resolver los enfrentamientos del Campo de Batalla.
 export function resolveBattlefieldCombat(gameState) {
 
@@ -1926,6 +2007,9 @@ export function resolveBattlefieldCombat(gameState) {
     // Daño sobrante de las criaturas derrotadas.
     const overflows = resolveOverkill(gameState, defeatedCreatures, abilityEvents);
 
+    // Adrenalina de las criaturas que cayeron (después del daño sobrante).
+    const adrenalineHits = resolveAdrenaline(gameState, defeatedCreatures, abilityEvents);
+
     // Las mejoras temporales terminan con el combate.
     for (const player of gameState.players) {
         for (const creature of boardCreatures(player)) {
@@ -1964,7 +2048,7 @@ export function resolveBattlefieldCombat(gameState) {
         defeatedCreatures,
         abilityEvents,
         statusEvents: statusResult.statusEvents,
-        statusDefeated: statusResult.defeatedCreatures, overflows, terrainDefeated,
+        statusDefeated: statusResult.defeatedCreatures, overflows, terrainDefeated, adrenalineHits,
         playerDamage: Object.fromEntries(
             [...playerDamage].map(([player, damage]) => [
                 player.id,
@@ -2630,6 +2714,7 @@ function sendToGraveyard(player, card, gameState = null) {
     card.productionTicks = 0;
     card.transformed = false;
     clearStatuses(card);
+    clearCounters(card);
 
     // Las cartas invocadas desaparecen: no van al Cementerio ni dan carta extra
     if (!card.ghost) {

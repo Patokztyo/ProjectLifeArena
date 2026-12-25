@@ -47,6 +47,11 @@ const STATUS_VISUALS = {
     freeze: { image: "Congelación",  label: "Congelado", color: "#7dd3fc" }
 };
 
+// Contadores (combatComplements.js): cada uno con su ícono y el valor encima.
+const COUNTER_VISUALS = {
+    adrenaline: { image: "Adrenalina", label: "Adrenalina", color: "#f97316" }
+};
+
 // Dónde está la ilustración de cada tipo de utilidad y cómo se acomoda en la carta
 //   cover:   cubre toda el área de la ilustración (recorta lo que sobre)
 //   contain: se ve completa dentro del área, sobre su propio fondo
@@ -58,9 +63,9 @@ const UTILITY_ART = {
 
 // Clave de textura con prefijo, para que un nombre igual al de una criatura
 // u objeto no choque con el suyo.
-const getUtilityImageKey = utility => `utility:${utility.name}`;
+export const getUtilityImageKey = utility => `utility:${utility.name}`;
 
-const getUtilityImagePath = utility => {
+export const getUtilityImagePath = utility => {
     const art = UTILITY_ART[utility.type];
     return art ? `/assets/${art.folder}/${utility.name}.${art.ext}` : null;
 };
@@ -76,6 +81,10 @@ export class GameScene extends Phaser.Scene {
 
         // null = partida local; si no, datos de la partida online.
         this.online = data?.online ?? null;
+
+        // Mazos de la partida local: ids o listas de cartas (vacío = procedural).
+        this.localDecks = data?.decks ?? [];
+
         this.remoteQueue = [];
         this.processingRemote = false;
         this.combatAnimating = false;
@@ -168,7 +177,7 @@ export class GameScene extends Phaser.Scene {
                         firstPlayerIndex: this.online.firstPlayerIndex,
                         decks: this.online.decks
                     }
-                    : {}
+                    : { decks: this.localDecks }
             );
 
             this.gameState.players.forEach((player, index) => {
@@ -5031,6 +5040,7 @@ export class GameScene extends Phaser.Scene {
         const killed = new Set();
         const healthShown = new Map(snapshot.playerHealth);
         const playedOverflows = new Set();
+        const playedAdrenaline = new Set();
 
         // Habilidades "al golpear / al ser golpeado" ya mostradas.
         const shownHitAbilities = new Set();
@@ -5141,6 +5151,7 @@ export class GameScene extends Phaser.Scene {
             // Cartas derrotadas en este enfrentamiento.
             const dying = defeated.filter(d =>
                 d.cause !== "overkill" &&
+                d.cause !== "adrenaline" &&
                 !killed.has(d.creature) &&
                 lastEvent.get(d.creature) === i
             );
@@ -5211,10 +5222,19 @@ export class GameScene extends Phaser.Scene {
                     dying.map(d => d.creature), playedOverflows
                 );
             }
+
+            if (dying.length > 0) {
+                await this.playAdrenalineHits(
+                    result, snapshot, graveyardCount,
+                    dying.map(d => d.creature), playedAdrenaline
+                );
+            }
         }
 
         // Daño sobrante que traspasa a la carta de detrás o al jugador.
         await this.playOverflowAnimation(result, snapshot, healthShown, graveyardCount, null, playedOverflows);
+        // Adrenalina de las que cayeron por daño sobrante (y cualquier otra que falte).
+        await this.playAdrenalineHits(result, snapshot, graveyardCount, null, playedAdrenaline);
 
         if (!this.skipCombat) {
             await this.wait(300);
@@ -5959,50 +5979,60 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    // Íconos de los estados de una criatura, en la esquina superior derecha de su
-    // ilustración. Quemadura y Veneno llevan encima su valor.
+    // Íconos de los estados y contadores de una criatura, en la esquina superior derecha
+    // de su ilustración. Quemadura, Veneno y los contadores llevan encima su valor.
     createStatusIcons(creature, x, y) {
 
         const statuses = creature.statuses;
+        const counters = creature.counters;
         const elements = [];
 
-        if (!statuses) {
-            return elements;
-        }
+        const icons = [
+            ...Object.keys(STATUS_VISUALS)
+                .filter(key => statuses?.[key])
+                .map(key => ({
+                    image: STATUS_VISUALS[key].image,
+                    value: statuses[key],
+                    showValue: key === "burn" || key === "poison"
+                })),
+            ...Object.keys(COUNTER_VISUALS)
+                .filter(key => counters?.[key] > 0)
+                .map(key => ({
+                    image: COUNTER_VISUALS[key].image,
+                    value: counters[key],
+                    showValue: true
+                }))
+        ];
 
         const iconSize = 46;
         const spacing = 48;
 
-        Object.keys(STATUS_VISUALS)
-            .filter(key => statuses[key])
-            .forEach((key, index) => {
+        icons.forEach(({ image, value, showValue }, index) => {
 
-                const { image } = STATUS_VISUALS[key];
+            if (!this.textures.exists(image)) {
+                return;
+            }
 
-                if (!this.textures.exists(image)) {
-                    return;
-                }
+            // Del borde derecho hacia la izquierda.
+            const iconX = x + 95 - iconSize / 2 - index * spacing;
+            const iconY = y - 106 + iconSize / 2;
 
-                // Del borde derecho hacia la izquierda.
-                const iconX = x + 95 - iconSize / 2 - index * spacing;
-                const iconY = y - 106 + iconSize / 2;
+            elements.push(
+                this.add.image(iconX, iconY, image).setDisplaySize(iconSize, iconSize)
+            );
 
+            if (showValue) {
                 elements.push(
-                    this.add.image(iconX, iconY, image).setDisplaySize(iconSize, iconSize)
+                    this.add.text(iconX, iconY, String(value), {
+                        fontSize: "26px",
+                        color: "#ffffff",
+                        fontStyle: "bold",
+                        stroke: "#000000",
+                        strokeThickness: 5
+                    }).setOrigin(0.5)
                 );
-
-                if (key === "burn" || key === "poison") {
-                    elements.push(
-                        this.add.text(iconX, iconY, String(statuses[key]), {
-                            fontSize: "26px",
-                            color: "#ffffff",
-                            fontStyle: "bold",
-                            stroke: "#000000",
-                            strokeThickness: 5
-                        }).setOrigin(0.5)
-                    );
-                }
-            });
+            }
+        });
 
         return elements;
     }
@@ -6071,6 +6101,75 @@ export class GameScene extends Phaser.Scene {
             duration: 600,
             onComplete: () => popup.destroy()
         });
+    }
+
+    // Aviso flotante de un contador que sube o baja (amount ya lleva el signo).
+    showCounterEvent(event, snapshot) {
+
+        const base = snapshot.base.get(event.creature);
+        const visual = COUNTER_VISUALS[event.counter];
+
+        if (!base || !visual || !this.textures.exists(visual.image)) {
+            return;
+        }
+
+        this.showStatChange(base.x, base.y, event.amount, visual.image);
+    }
+
+    // Golpes de adrenalina: la carta que cayó le devuelve daño a quien la derrotó.
+    // carriers: las cartas cuyo golpe se muestra ahora. null = todos los que falten.
+    async playAdrenalineHits(result, snapshot, graveyardCount, carriers = null, played = new Set()) {
+
+        const reachable = carriers ? new Set(carriers) : null;
+        const events = result.abilityEvents ?? [];
+
+        for (const hit of (result.adrenalineHits ?? [])) {
+
+            if (played.has(hit) || (reachable && !reachable.has(hit.carrier))) {
+                continue;
+            }
+
+            played.add(hit);
+
+            const base = snapshot.base.get(hit.target);
+
+            if (!base || this.skipCombat) {
+                continue;
+            }
+
+            this.showStatChange(base.x, base.y, -hit.damage, COUNTER_VISUALS.adrenaline.image);
+            this.bumpCardStat(snapshot, hit.target, "health", -hit.damage);
+
+            await this.wait(900);
+
+            if (!hit.defeated) {
+                continue;
+            }
+
+            const defeat = (result.defeatedCreatures ?? []).find(d =>
+                d.creature === hit.target && d.cause === "adrenaline"
+            );
+
+            if (!defeat) {
+                continue;
+            }
+
+            for (const ability of events) {
+                if (ability.trigger === "onDeath" && ability.creature === hit.target) {
+                    this.showAbilityGains(ability, snapshot);
+                }
+            }
+
+            await this.playDefeat(defeat, snapshot, graveyardCount);
+
+            this.showDeathBoosts(events, [hit.target], snapshot);
+
+            for (const event of events) {
+                if (event.type === "stats" && event.trigger === "aura" && event.cause === hit.target) {
+                    this.showStatsEvent(event, snapshot);
+                }
+            }
+        }
     }
 
     // Efectos de fin de ronda: cambios de Salud y criaturas que caen por desgaste.
@@ -6439,6 +6538,10 @@ export class GameScene extends Phaser.Scene {
 
     // Un evento de habilidad: estadísticas o recursos.
     showAbilityEvent(event, snapshot) {
+        if (event.type === "counter") {
+            this.showCounterEvent(event, snapshot);
+            return;
+        }
 
         if (event.type === "stats") {
             this.showStatsEvent(event, snapshot);
@@ -7383,7 +7486,7 @@ export class GameScene extends Phaser.Scene {
                 {
                     label: "JUGAR DE NUEVO",
                     y: 520,
-                    action: () => this.scene.restart({ playerNames: this.playerNames })
+                    action: () => this.scene.restart({ playerNames: this.playerNames, decks: this.localDecks })
                 },
                 {
                     label: "MENÚ PRINCIPAL",
@@ -8266,3 +8369,17 @@ function drawDurabilityBar(scene, x, y, width, height, current, max) {
 
     return bar;
 }
+
+// Métodos de GameScene que dibujan cartas. Otras escenas (constructor de mazos)
+// los toman prestados con: Scene.prototype[nombre] = GameScene.prototype[nombre].
+export const CARD_DRAWING_METHODS = [
+    "drawCreatureCard",
+    "drawUtilityCard",
+    "drawAnyCard",
+    "fitText",
+    "createStatusIcons",
+    "getCreatureDisplayStats",
+    "getCreatureDisplayProduction",
+    "showCardPreview",
+    "hideCardPreview"
+];

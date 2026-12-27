@@ -20,6 +20,8 @@ export const RESOURCE_LIMITS = {
   meatCake: 5
 };
 
+export const GASOLINE_LIMIT = 5;
+
 // Añade recursos sin superar su límite.
 export function addResource(player, resourceName, amount) {
   const currentAmount = player.resources[resourceName] ?? 0;

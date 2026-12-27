@@ -32,6 +32,12 @@ export class NameScene extends Phaser.Scene {
         this.createButton(800, 650, "COMENZAR", true, () => this.startGame());
         this.createButton(800, 725, "VOLVER", false, () => this.scene.start("MenuScene"));
 
+        this.add.text(60, 880, "V 0.4", {
+            fontSize: "24px",
+            color: "#ffffff",
+            fontStyle: "bold"
+        }).setOrigin(0.5);
+
         this.message = this.add.text(800, 580, "", {
             fontSize: "15px",
             color: "#ff7777"

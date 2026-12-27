@@ -2,7 +2,7 @@ export function createPlayer(id) {
     return {
         name: "",
         id: id,
-        health: 20,
+        health: 25,
         damage: 0,
         turn: 0,
 
@@ -45,9 +45,15 @@ export function createPlayer(id) {
         productionZone: [null, null, null],
         graveyard: [],
 
+        terrain: null,
+        event: null,
+
         toolbelt: [],
         tamingSlot: null,
         tamingTargets: [null, null],
+
+        // Gasolina
+        gasoline: 0,
 
         hasAttackedThisTurn: false,
         hasPlacedCreature: false,

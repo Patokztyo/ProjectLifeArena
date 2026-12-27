@@ -60,6 +60,12 @@ export class OnlineScene extends Phaser.Scene {
             fontSize: "14px"
         }).setOrigin(0.5);
 
+        this.add.text(60, 880, "V 0.4", {
+            fontSize: "24px",
+            color: "#ffffff",
+            fontStyle: "bold"
+        }).setOrigin(0.5);
+
         this.bindSocket();
         this.updateStatus();
 

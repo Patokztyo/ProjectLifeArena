@@ -1,0 +1,41 @@
+// Efectos de las cartas de utilidad, por ID del CSV (columna ID).
+// Cada efecto: { template, params }. Parámetros de selección comunes:
+//   side:   "all" (por defecto) | "allies" | "enemies"
+//   zone:   "board" (por defecto) | "battlefield" | "productionZone"
+//   filter: { family?, type?, habitat?, diet?, rarity? }  (texto sin importar acentos/mayúsculas)
+export const UTILITY_EFFECTS = {
+    2: [
+        { template: "loseHealthPercent", params: { percent: 50, round: "floor", filter: { family: "Dinosaurio" } } },
+        { template: "summonGhostTerrain", params: { terrain: "Cráter de Chicxulub" } }
+    ],
+    3: [{ template: "grantAllResources", params: { amount: 2 } }],
+    5: [{ template: "loseHealth", params: { amount: 3, filter: { type: "Terrestre" } } }],
+    12: [{ template: "gainHealth", params: { amount: 1, side: "allies", zone: "battlefield" } }],
+    13: [{ template: "gainHealth", params: { amount: 3, side: "allies", zone: "battlefield" } }],
+    15: [{ template: "cureStatuses", params: { side: "allies" } }],
+
+    //Aumentar salud en base a familia
+    //{ template: "gainHealth", params: { amount: 3, filter: { family: "Mamífero" } } }
+};
+
+export const TERRAIN_EFFECTS = {
+    0: [
+        { template: "healthOnCombatStart", params: { amount: 1,  condition: "isInvertebrate" } },
+        { template: "healthOnCombatStart", params: { amount: -1, condition: "!isInvertebrate" } }
+    ],
+    1: [{ template: "boostOnce", params: { attack: 1, health: 1, condition: "isCommon" } }],
+    4: [{ template: "boostOnce", params: { attack: 1, health: 2, condition: "isFish" } }],
+    6: [{ template: "healthOnCombatStart", params: { amount: 3, condition: "isDinosaur" } }],
+    7: [{ template: "resourceProductionBonus", params: { resource: "egg", amount: 1 } }],
+    10: [
+        { template: "creatureStatusImmunity", params: { condition: "isFish" } },
+        { template: "creatureStatusImmunity", params: { condition: "isInvertebrate" } }
+    ],
+    16: [
+        { template: "healthOnCombatStart", params: { amount: -2, condition: "isDinosaur" } },
+        { template: "boostOnce", params: { attack: 2, condition: "isMammal" } }
+    ],
+
+    //Ejemplo de como sería un terreno de aura en vez de permanente
+    // 1: [{ template: "conditionalAura", params: { attack: 1, health: 1, condition: "isCommon" } }],
+};

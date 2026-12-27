@@ -6,7 +6,7 @@ export function addToolToBelt(player, craftingItem) {
     if (player.toolbelt.length >= TOOLBELT_CAPACITY) {
         return {
             success: false,
-            message: "El cinturón de herramientas está lleno."
+            // message: "El cinturón de herramientas está lleno."
         };
     }
 
@@ -15,7 +15,7 @@ export function addToolToBelt(player, craftingItem) {
 
     return {
         success: true,
-        message: `${craftingItem.name} agregado al cinturón.`
+        // message: `${craftingItem.name} agregado al cinturón.`
     };
 }
 
@@ -23,7 +23,7 @@ export function replaceToolInBelt(player, slotIndex, craftingItem) {
     if (slotIndex < 0 || slotIndex >= player.toolbelt.length) {
         return {
             success: false,
-            message: "El espacio seleccionado no es válido."
+            // message: "El espacio seleccionado no es válido."
         };
     }
 
@@ -32,6 +32,6 @@ export function replaceToolInBelt(player, slotIndex, craftingItem) {
 
     return {
         success: true,
-        message: `Herramienta reemplazada por ${craftingItem.name}.`
+        // message: `Herramienta reemplazada por ${craftingItem.name}.`
     };
 }

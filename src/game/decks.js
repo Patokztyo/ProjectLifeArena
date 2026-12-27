@@ -11,7 +11,7 @@ export const DECK_OPTIONS = [
 
 // Construye el mazo de un jugador según el id elegido.
 // Un id desconocido usa el procedural (nunca deja la partida sin mazo).
-export function buildDeck(deckId, creatures) {
+export function buildDeck(deckId, creatures, utilities = []) {
 
     switch (deckId) {
 
@@ -19,7 +19,7 @@ export function buildDeck(deckId, creatures) {
 
         case "procedural":
         default:
-            return generateDeck(creatures);
+            return generateDeck(creatures, utilities);
         
         case "flyers":
             const deckFlyers = ["Archaeopteryx", "Dodo", "Sinomacrops", "Phiomia", "Utahraptor", "Meganeura", "Ichthyornis", "Dimorphodon", "Pteranodon", "Gallimimus", "Onyc", "Microraptor", "Pelagornis", "Desmodus", "Argentavis", "Tropeognathus", "Therizinosaurus", "Quetzalcoatlus"];

@@ -84,7 +84,7 @@ export class MenuScene extends Phaser.Scene {
     createCornerButton(x, y, label, onClick) {
 
         const button = this.add.rectangle(x, y, 260, 50, 0x343b4c)
-            .setStrokeStyle(2, 0x78839c)
+            // .setStrokeStyle(2, 0x78839c)
             .setInteractive({ useHandCursor: true });
 
         this.add.text(x, y, label, {
@@ -98,7 +98,6 @@ export class MenuScene extends Phaser.Scene {
         button.on("pointerdown", onClick);
     }
 
-    // Ventana con el texto de las notas de parche (rueda del mouse o barra lateral).
     // Ventana con el texto de las notas de parche (rueda del mouse o barra lateral).
     showChangelogPopup() {
 

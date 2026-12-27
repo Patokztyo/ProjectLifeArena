@@ -5,12 +5,19 @@ Permite crear, editar y compartir hasta 5 mazos por usuario.
 
 
 ===NUEVAS CARTAS===
+Deinosuchus - Épica
 Sivatherium - Rara
 Muttaburrasaurus - Rara
+Procoptodon - Rara
+Sarcosuchus - Rara
 Ambulocetus - Poco Común
 Kentriodon - Poco Común
+Megaloceros - Poco Común
+Terror Bird - Poco Común
+Kaprosuchus - Poco Común
 Diadema - Común
 Godsilia - Común
+Oncorhynchus - Común
 
 ===CAMBIOS GENERALES===
 -Añadida la selección de mazo en modo Local.
@@ -18,11 +25,11 @@ Godsilia - Común
 
 ===Cambios de Balance===
 Gallimimmus
--Nueva Habilidad: Al tener [Terreno] activo consigue 3 [Adrenalina] al terminar turno.
+-Nueva Habilidad: Al tener [Terreno] activo consigue +3 [Adrenalina] al terminar turno.
 -Inconsciencia 15 > 25.
 
 Plesiosaurus
--Nueva Habilidad: Al colocarse en el tablero consigue 2 [Adrenalina] por cada aliado en el tablero.
+-Nueva Habilidad: Al colocarse en el tablero consigue +2 [Adrenalina] por cada aliado en el tablero.
 -Salud 8 > 7.
 -Inconsciencia 85 > 80.
 
@@ -34,8 +41,26 @@ Trilobite
     -Baya 0 > 1.
     -Carne 0 > 1.
 
+Protoceratops
+-Habilidad: Antes del combate consume 2 [Huevos] para aumentar +3 [Salud] a los aliados [Acuáticos] en [Campo de Batalla] > Antes del combate consume 2 [Huevos] para aumentar +2 [Salud] a los aliados [Acuáticos] en [Campo de Batalla].
+
+Megapiranha
+-Hábitat Océano > Río.
+
 Dimorphodon
 -Producción de Piel 1 > 2.
+
+Parasaurolophus
+-Producción de Bayas 1 > 2.
+
+Utahraptor
+-Producción de Carne 1 > 2.
+
+Mammoth
+-Producción de Madera 3 > 4.
+
+Woolly Rhino
+-Producción de Piedra 3 > 4.
 
 Ichthyosaurus
 -Inconsciencia 15 > 20.

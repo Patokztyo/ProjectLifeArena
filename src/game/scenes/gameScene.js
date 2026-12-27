@@ -7,7 +7,7 @@ import {
     checkActiveAbility, activeTemplateOf, calculateProduction,
     GRINDER_AMOUNT, GRINDER_HEALTH_COST
 } from "../setupGame.js";
-import { hasAbilityTemplate } from "../abilities.js";
+import { hasAbilityTemplate, canBeDevoured, boostCreature } from "../abilities.js";
 import { getDietFoodText, getFeedingCost, getToolAmmo } from "../taming.js";
 import { applyAction, stateChecksum, stateSummary, locateCreature } from "../actions.js";
 import { disconnectSocket, request } from "../network.js";
@@ -1127,6 +1127,13 @@ export class GameScene extends Phaser.Scene {
 
         card.attackText = attackText;
         card.healthText = healthText;
+
+        if (creature.devoured) {
+            // Bordes de la carta devorada asomando por detrás (abajo a la derecha).
+            const edge = this.add.rectangle(x + 16, y + 16, width, height, 0x1e293b)
+                .setStrokeStyle(4, 0xfacc15);
+            card.addAt(edge, 0);
+        }
 
         return card;
     }
@@ -2339,6 +2346,110 @@ export class GameScene extends Phaser.Scene {
 
         this.drawGasolineBar(this.player1);
         this.drawGasolineBar(this.player2);
+    }
+
+    checkPendingDevour() {
+
+        const player = this.gameState?.currentPlayer;
+
+        if (!player?.pendingDevour || this.devourPrompt || this.gameOver || !this.canActNow()) {
+            return;
+        }
+
+        this.openDevourPrompt();
+    }
+
+    openDevourPrompt() {
+
+        const player = this.gameState.currentPlayer;
+        const pending = player.pendingDevour;
+
+        const options = player.hand
+            .map((card, index) => ({ card, index }))
+            .filter(option => canBeDevoured(option.card));
+
+        const layer = this.add.container(0, 0).setDepth(3100);
+        this.devourPrompt = layer;
+
+        layer.add(this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.82).setInteractive());
+
+        const gain = ["attack", "health"]
+            .filter(key => pending.stats?.[key])
+            .map(key => `+${pending.stats[key]} ${key === "attack" ? "Ataque" : "Salud"}`)
+            .join(" y ");
+
+        layer.add(this.add.text(800, 80, `${pending.carrier.name}: ¿devorar una criatura de tu mano?`, {
+            fontSize: "30px", color: "#facc15", fontStyle: "bold"
+        }).setOrigin(0.5));
+
+        layer.add(this.add.text(800, 125, `Gana ${gain}. La carta devorada tomará su lugar cuando caiga.`, {
+            fontSize: "18px", color: "#e2e8f0"
+        }).setOrigin(0.5));
+
+        let selected = null;
+        const marks = [];
+
+        const spacing = Math.min(150, 1400 / Math.max(1, options.length));
+        const startX = 800 - ((options.length - 1) * spacing) / 2;
+
+        const confirm = this.add.rectangle(680, 780, 220, 56, 0x16a34a).setAlpha(0.35);
+        const confirmText = this.add.text(680, 780, "DEVORAR", { fontSize: "22px", color: "#ffffff", fontStyle: "bold" }).setOrigin(0.5);
+        const skip = this.add.rectangle(920, 780, 220, 56, 0x475569).setInteractive({ useHandCursor: true });
+        const skipText = this.add.text(920, 780, "OMITIR", { fontSize: "22px", color: "#ffffff", fontStyle: "bold" }).setOrigin(0.5);
+
+        layer.add([confirm, confirmText, skip, skipText]);
+
+        const finish = handIndex => {
+
+            layer.destroy();
+            this.devourPrompt = null;
+
+            const result = this.act({ type: "devour", handIndex });
+
+            this.drawHand();
+            this.refreshBoardZones();
+            this.refreshResourcesPanels();
+
+            if (result?.abilityEvents?.length) {
+                this.showStatEvents(result.abilityEvents);
+            }
+        };
+
+        options.forEach((option, i) => {
+
+            const x = startX + i * spacing;
+            const cardObject = this.drawCreatureCard(option.card, 0, 0).setPosition(x, 430).setScale(0.6);
+
+            const mark = this.add.rectangle(x, 430, 215 * 0.6 + 10, 300 * 0.6 + 10)
+                .setStrokeStyle(5, 0xfacc15).setVisible(false);
+
+            const hit = this.add.rectangle(x, 430, 215 * 0.6, 300 * 0.6, 0xffffff, 0.001)
+                .setInteractive({ useHandCursor: true });
+
+            hit.on("pointerdown", pointer => {
+
+                // Clic derecho: inspeccionar la carta.
+                if (pointer.rightButtonDown()) {
+                    this.showCardPreview(option.card, "creature");
+                    this.cardPreview?.setDepth(3200);
+                    return;
+                }
+
+                selected = option.index;
+                marks.forEach(m => m.setVisible(false));
+                mark.setVisible(true);
+                confirm.setAlpha(1).setInteractive({ useHandCursor: true });
+            });
+
+            marks.push(mark);
+            layer.add([cardObject, mark, hit]);
+        });
+
+        confirm.on("pointerdown", () => {
+            if (selected !== null) finish(selected);
+        });
+
+        skip.on("pointerdown", () => finish(null));
     }
     
     showCraftingPopup(player, playerName) {
@@ -4030,6 +4141,7 @@ export class GameScene extends Phaser.Scene {
             this.refreshBoardZones();
             this.refreshResourcesPanels();
             this.showStatEvents(result.abilityEvents);
+            this.checkPendingDevour();
         });
         return true;
     }
@@ -4101,6 +4213,14 @@ export class GameScene extends Phaser.Scene {
                 continue;
             }
 
+            if (event.type === "counter") {
+                this.showCounterEvent(event, {
+                    base: new Map([[event.creature, position]]),
+                    cards: new Map()
+                });
+                continue;
+            }
+
             if (event.type !== "stats") {
                 continue;
             }
@@ -4109,7 +4229,7 @@ export class GameScene extends Phaser.Scene {
             [["attack", "Ataque"], ["health", "Salud"]]
                 .filter(([stat]) => event.changes[stat])
                 .forEach(([stat, icon], index) => {
-                    this.showStatChange(position.x, position.y - index * 26, event.changes[stat], icon);
+                    this.showStatChange(position.x, position.y, event.changes[stat], icon);
                 });
         }
     }
@@ -4126,7 +4246,7 @@ export class GameScene extends Phaser.Scene {
         [["attack", "Ataque"], ["health", "Salud"]]
             .filter(([stat]) => event.changes[stat])
             .forEach(([stat, icon], index) => {
-                this.showStatChange(base.x, base.y - index * 26, event.changes[stat], icon);
+                this.showStatChange(base.x, base.y, event.changes[stat], icon);
                 this.bumpCardStat(snapshot, event.creature, stat, event.changes[stat]);
             });
     }
@@ -4531,6 +4651,11 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
+        if (this.gameState.currentPlayer?.pendingDevour) {
+            this.checkPendingDevour();
+            return;
+        }
+
         this.runEndTurn();
     }
 
@@ -4553,7 +4678,7 @@ export class GameScene extends Phaser.Scene {
         // Guardar el estado visual del tablero ANTES de resolver la ronda.
         const snapshot = this.captureCombatSnapshot();
 
-        const { combatResult, roundEndResult, roundResult, roundEnded, gameOver, winner } =
+        const { combatResult, roundEndResult, roundResult, roundEnded, gameOver, winner, turnEndEvents } =
             this.act({ type: "endTurn" }, remote ? { remote: true, message: remote } : {});
 
         const finish = () => {
@@ -4590,6 +4715,7 @@ export class GameScene extends Phaser.Scene {
             (snapshot.producers.length > 0 || abilityProduction.length > 0);
         
         const hasCombat = combatResult?.success === true;
+        const hasTurnEnd = (turnEndEvents ?? []).length > 0;
         const hasRoundEnd = roundEnded && roundEndResult && (
             roundEndResult.abilityEvents.length > 0 ||
             roundEndResult.defeatedCreatures.length > 0
@@ -4609,11 +4735,15 @@ export class GameScene extends Phaser.Scene {
             );
         }
 
-        if (hasProduction || hasCombat || hasRoundEnd || hasPenalty || hasTerrainEnd) {
+        if (hasTurnEnd || hasProduction || hasCombat || hasRoundEnd || hasPenalty || hasTerrainEnd) {
 
             this.beginAnimationLayer();
 
             (async () => {
+                if (hasTurnEnd) {
+                    await this.playTurnEndEvents(turnEndEvents, snapshot);
+                }
+
                 if (hasProduction) {
                     await this.playProductionAnimation(snapshot, abilityProduction);
                 }
@@ -4950,6 +5080,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     async playCombatAnimation(result, snapshot) {
+        snapshot.events = result.abilityEvents ?? [];
 
         const graveyardCount = new Map(snapshot.graveyard);
 
@@ -5054,6 +5185,16 @@ export class GameScene extends Phaser.Scene {
 
             const striker = hit.from.creature;
             const struck = hit.to.creature ?? hit.to.player;
+
+            // ID 103: el contador robado sale con el golpe de quien lo robó.
+            if (ability.trigger === "onHit" && ability.stolenBy) {
+                return ability.stolenBy === striker && ability.creature === struck;
+            }
+
+            // Reacciones a una ganancia de contador (ID 99): salen con el golpe de quien la ganó.
+            if (ability.reaction && ability.trigger === "onHit") {
+                return ability.cause === striker;
+            }
 
             if (ability.trigger === "onHit") {
 
@@ -5301,6 +5442,12 @@ export class GameScene extends Phaser.Scene {
             }
         }
 
+        await this.playSummonEvents(
+            (result.abilityEvents ?? []).filter(e => e.phase !== "terrain"),
+            "succession",
+            snapshot
+        );
+
         // Bonos pasivos que cambiaron durante el combate.
         await this.playPassiveEvents(result.abilityEvents ?? [], snapshot);
 
@@ -5361,6 +5508,8 @@ export class GameScene extends Phaser.Scene {
                 }
             }
         }
+
+        await this.playSummonEvents(allEvents.filter(e => e.phase === "terrain"), "succession", snapshot);
 
         await this.wait(300);
     }
@@ -5532,8 +5681,39 @@ export class GameScene extends Phaser.Scene {
         await this.wait(120);
     }
 
-    // La carta se voltea, muestra el reverso y viaja al cementerio.
+    // Una carta cayó: animación de baja y, si invocó algo al caer (ID 104), su aparición.
     async playDefeat(defeat, snapshot, graveyardCount) {
+        await this.playDefeatCard(defeat, snapshot, graveyardCount);
+        await this.playDeathSummons(defeat, snapshot);
+    }
+
+    async playDeathSummons(defeat, snapshot) {
+
+        const events = snapshot.events ?? [];
+        snapshot.summonsPlayed ??= new Set();
+
+        const summons = events.filter(event =>
+            event.type === "summon" &&
+            event.trigger === "onDeath" &&
+            event.source === defeat.creature &&
+            !snapshot.summonsPlayed.has(event)
+        );
+
+        if (summons.length === 0) {
+            return;
+        }
+
+        summons.forEach(event => snapshot.summonsPlayed.add(event));
+
+        const related = events.filter(event =>
+            summons.includes(event) || summons.some(summon => event.cause === summon.creature)
+        );
+
+        await this.playSummonEvents(related, "onDeath", snapshot);
+    }
+
+    // La carta se voltea, muestra el reverso y viaja al cementerio.
+    async playDefeatCard(defeat, snapshot, graveyardCount) {
 
         const card = snapshot.cards.get(defeat.creature);
         const base = snapshot.base.get(defeat.creature);
@@ -5941,13 +6121,34 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
+    // Avisos flotantes que siguen en pantalla. Sirven para apilar los que coinciden sobre
+    // la misma carta (Salud, Ataque, Adrenalina, estados...) en vez de encimarlos.
+    // Devuelve en qué posición de la pila va el aviso nuevo (0 = abajo).
+    reservePopupSlot(x, y, lifetime = 1500) {
+
+        const now = this.time.now;
+
+        this.activePopups = (this.activePopups ?? []).filter(popup => popup.until > now);
+
+        const slot = this.activePopups.filter(popup =>
+            Math.abs(popup.x - x) < 40 && Math.abs(popup.y - y) < 45
+        ).length;
+
+        this.activePopups.push({ x, y, until: now + lifetime });
+
+        return Math.min(slot, 5);
+    }
+
     // "+N" / "-N" flotante con el ícono de una estadística sobre una carta.
     showStatChange(x, y, amount, iconKey) {
 
         const positive = amount > 0;
         const color = positive ? "#7CFC90" : "#ff5555";
 
-        const popup = this.add.container(x, y - 52)
+        // Si ya hay avisos sobre esta carta, este va más arriba.
+        const startY = y - this.reservePopupSlot(x, y) * 28;
+
+        const popup = this.add.container(x, startY - 52)
             .setDepth(2560)
             .setAlpha(0);
 
@@ -5971,7 +6172,7 @@ export class GameScene extends Phaser.Scene {
 
         this.tweens.add({
             targets: popup,
-            y: y - 90,
+            y: startY - 90,
             alpha: 0,
             delay: 700,
             duration: 600,
@@ -6057,10 +6258,8 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
-        // Varios avisos sobre la misma carta se apilan.
-        snapshot.statusPopups ??= new Map();
-        const stacked = snapshot.statusPopups.get(event.creature) ?? 0;
-        snapshot.statusPopups.set(event.creature, stacked + 1);
+        // Varios avisos sobre la misma carta se apilan (con los de Salud, Ataque y contadores).
+        const stacked = this.reservePopupSlot(base.x, base.y);
 
         const immune = event.action === "immune";
         const cured = event.action === "cure";
@@ -6070,7 +6269,7 @@ export class GameScene extends Phaser.Scene {
             ? "INMUNE"
             : cured ? `− ${visual.label}` : hasValue ? `+${event.amount}` : visual.label;
 
-        const startY = base.y - 52 - stacked * 24;
+        const startY = base.y - 52 - stacked * 28;
 
         const popup = this.add.container(base.x, startY).setDepth(2560).setAlpha(0);
 
@@ -6137,7 +6336,15 @@ export class GameScene extends Phaser.Scene {
                 continue;
             }
 
-            this.showStatChange(base.x, base.y, -hit.damage, COUNTER_VISUALS.adrenaline.image);
+            // La carta debilitada: la Adrenalina que se consumió.
+            const carrierBase = snapshot.base.get(hit.carrier);
+
+            if (carrierBase) {
+                this.showStatChange(carrierBase.x, carrierBase.y, -hit.adrenaline, COUNTER_VISUALS.adrenaline.image);
+            }
+
+            // Quien la derrotó: la Salud que pierde (ya con las reducciones de daño).
+            this.showStatChange(base.x, base.y, -hit.damage, "Salud");
             this.bumpCardStat(snapshot, hit.target, "health", -hit.damage);
 
             await this.wait(900);
@@ -6176,6 +6383,7 @@ export class GameScene extends Phaser.Scene {
     async playRoundEndAnimation(roundEnd, snapshot) {
 
         const events = roundEnd.abilityEvents ?? [];
+        snapshot.events = events;
         const defeated = roundEnd.defeatedCreatures ?? [];
 
         if (events.length === 0 && defeated.length === 0) {
@@ -6256,6 +6464,7 @@ export class GameScene extends Phaser.Scene {
             }
         }
 
+        await this.playSummonEvents(events, "succession", snapshot);
         await this.playPassiveEvents(events, snapshot);
     }
 
@@ -6584,7 +6793,7 @@ export class GameScene extends Phaser.Scene {
                 : PRODUCTION_RESOURCES.find(([key]) => key === resource)?.[1];
 
             if (image) {
-                this.showStatChange(base.x, base.y - index * 26, -amount, image);
+                this.showStatChange(base.x, base.y, -amount, image);
             }
         });
 
@@ -6675,7 +6884,7 @@ export class GameScene extends Phaser.Scene {
 
         for (const event of events) {
 
-            if (event.type !== "summon" || event.trigger !== trigger) {
+            if (!((event.type === "summon" || event.type === "succession") && event.trigger === trigger)) {
                 continue;
             }
 
@@ -6697,7 +6906,7 @@ export class GameScene extends Phaser.Scene {
             }
 
             card.creatureRef = event.creature;
-            owner.battlefieldVisual?.add(card);
+            (event.zone === "productionZone" ? owner.productionZoneVisual : owner.battlefieldVisual)?.add(card);
 
             // Las siguientes animaciones (ataques, golpes) la tratan como a cualquier carta.
             snapshot.cards.set(event.creature, card);
@@ -6725,6 +6934,8 @@ export class GameScene extends Phaser.Scene {
                     this.showStatsEvent(entry, snapshot);
                 } else if (entry.type === "status") {
                     this.showStatusEvent(entry, snapshot);
+                } else if (entry.type === "counter") {
+                    this.showCounterEvent(entry, snapshot);
                 }
             }
 
@@ -6779,7 +6990,7 @@ export class GameScene extends Phaser.Scene {
 
         const related = events.filter(event =>
             event.trigger === trigger &&
-            (event.type === "spend" || event.type === "stats") &&
+            (event.type === "spend" || event.type === "stats" || event.type === "counter") &&
             event.source
         );
 
@@ -6798,8 +7009,27 @@ export class GameScene extends Phaser.Scene {
                 this.showStatsEvent(stats, snapshot);
             }
 
+            for (const counter of group.filter(event => event.type === "counter")) {
+                this.showCounterEvent(counter, snapshot);
+            }
+
             await this.wait(800);
         }
+    }
+
+    // Habilidades "al terminar el turno" (ID 22): se muestran antes de la producción y el combate.
+    async playTurnEndEvents(events, snapshot) {
+
+        for (const event of events) {
+
+            if (event.type === "counter") {
+                this.showCounterEvent(event, snapshot);
+            } else if (event.type === "stats") {
+                this.showStatsEvent(event, snapshot);
+            }
+        }
+
+        await this.wait(900);
     }
     
     // --------------------------------------------------
@@ -7066,6 +7296,8 @@ export class GameScene extends Phaser.Scene {
                 snapshot,
                 graveyardCount
             );
+
+            snapshot.events = events;
 
             this.showDeathBoosts(events, [target], snapshot);
 
@@ -7371,6 +7603,8 @@ export class GameScene extends Phaser.Scene {
         }
 
         // Criaturas que cayeron.
+        snapshot.events = events;
+        
         for (const defeat of (result.defeatedCreatures ?? [])) {
 
             for (const ability of events) {
@@ -7654,7 +7888,7 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    showCardPreview(cardData, cardType) {
+    showCardPreview(cardData, cardType, stack = null) {
 
         this.hideCardPreview();
 
@@ -7697,6 +7931,31 @@ export class GameScene extends Phaser.Scene {
         ).setOrigin(0.5);
 
         preview.add(hint);
+
+        // Carta con una devorada debajo: flechas para alternar entre ambas.
+        const pair = stack ?? (cardData?.devoured ? { main: cardData, index: 0 } : null);
+
+        if (pair && cardType === "creature") {
+
+            const other = pair.index === 0 ? pair.main.devoured : pair.main;
+            const nextIndex = pair.index === 0 ? 1 : 0;
+
+            preview.add(this.add.text(800, 60, pair.index === 0 ? "Carta principal" : "Carta devorada", {
+                fontSize: "22px", color: "#facc15", fontStyle: "bold"
+            }).setOrigin(0.5));
+
+            for (const [x, symbol] of [[250, "◀"], [1350, "▶"]]) {
+
+                const arrow = this.add.text(x, 440, symbol, { fontSize: "80px", color: "#facc15" })
+                    .setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+                arrow.on("pointerup", () => {
+                    this.showCardPreview(other, "creature", { main: pair.main, index: nextIndex });
+                });
+
+                preview.add(arrow);
+            }
+        }
 
         // Cerrar al soltar el clic. Así el clic que cierra la vista
         // no llega a las cartas que están debajo.

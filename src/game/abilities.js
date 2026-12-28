@@ -510,6 +510,13 @@ function copyBoostOnEnterTemplate() {
                     creature: target,
                     changes
                 });
+
+                // Contadores (Adrenalina): params.counters = { adrenaline: 4 }, también por copia.
+                for (const [counter, perCopy] of Object.entries(params.counters ?? {})) {
+                    events.push(
+                        ...(changeCounterWithReactions(owner, target, counter, perCopy * times, creature, "onEnterBoard") ?? [])
+                    );
+                }
             };
 
             others.forEach(card => boost(card, 1));   // cada copia previa: +1
@@ -662,7 +669,7 @@ function costBoostTemplate(trigger) {
                 return null;
             }
 
-            if (!conditionMet(params.condition, ctx)) {
+            if (!conditionMet(params.condition, { ...ctx, other: ctx.other ?? ctx.victim })) {
                 return null;
             }
 
@@ -1252,33 +1259,42 @@ function laneOf(owner, creature) {
 // "moved" evita que una criatura cambie de zona dos veces en la misma ronda.
 function swapLane(player, lane, moved) {
 
-    const front = player.battlefield[lane];
-    const back = player.productionZone[lane];
+    const front = player.battlefield[lane] ?? null;
+    const back = player.productionZone[lane] ?? null;
 
-    if (!front || !back || moved.has(front) || moved.has(back)) {
+    // Carril totalmente vacío: nada que intercambiar.
+    if (!front && !back) {
+        return null;
+    }
+
+    // Las que ya cambiaron de zona en esta ronda no se vuelven a mover.
+    if ((front && moved.has(front)) || (back && moved.has(back))) {
         return null;
     }
 
     // Las que ya van a caer no se mueven.
-    if (Number(front.health) <= 0 || Number(back.health) <= 0) {
+    if ((front && Number(front.health) <= 0) || (back && Number(back.health) <= 0)) {
         return null;
     }
 
     player.battlefield[lane] = back;
     player.productionZone[lane] = front;
 
-    back.boardZone = "battlefield";
-    front.boardZone = "productionZone";
+    // Solo las cartas que existen cambian de zona.
+    if (back) {
+        back.boardZone = "battlefield";
+        back.roundsInZone = -1;   // -1: resolveRoundEndEffects les suma 1 al final de esta ronda
+        moved.add(back);
+    }
 
-    // Cambiaron de zona: reinician su contador de rondas. Va en -1 porque
-    // resolveRoundEndEffects les suma 1 al final de esta misma ronda.
-    back.roundsInZone = -1;
-    front.roundsInZone = -1;
+    if (front) {
+        front.boardZone = "productionZone";
+        front.roundsInZone = -1;
+        moved.add(front);
+    }
 
-    moved.add(front);
-    moved.add(back);
-
-    // front = la que ahora está en Producción; back = la que ahora está en Batalla.
+    // nowInProduction = la que ahora está en Producción (puede ser null);
+    // nowInBattlefield = la que ahora está en Batalla (puede ser null).
     return { playerId: player.id, lane, nowInBattlefield: back, nowInProduction: front };
 }
 
@@ -2205,6 +2221,65 @@ function ignoreDefensesTemplate() {
     return { trigger: null, modifyIgnoreDefenses: () => 1 };
 }
 
+// EVENTO (ID 68): al renovar la mano, la portadora se mejora según las cartas robadas.
+// params: { count, perDrawn: [{ match: { campo: valor }, stats: { attack?, health? } }] }
+// Una carta que cumple varias reglas cuenta para todas. ctx.drawn lo pone useActiveAbility.
+function redrawHandTemplate() {
+    return {
+        trigger: "onActivate",
+
+        run({ owner, creature, drawn }, params) {
+
+            if (Number(creature.health) <= 0) {
+                return null;
+            }
+
+            const total = { attack: 0, health: 0 };
+
+            for (const rule of params.perDrawn ?? []) {
+
+                const matches = (drawn ?? []).filter(card =>
+                    card && !card.isUtility &&
+                    Object.entries(rule.match ?? {}).every(([key, value]) => card[key] === value)
+                ).length;
+
+                for (const stat of ["attack", "health"]) {
+                    total[stat] += matches * (rule.stats?.[stat] ?? 0);
+                }
+            }
+
+            const changes = boostCreature(creature, total);
+
+            if (Object.keys(changes).length === 0) {
+                return null;
+            }
+
+            return { type: "stats", trigger: "onActivate", playerId: owner.id, creature, changes };
+        }
+    };
+}
+
+// EVENTO (Terreno): al inicio del combate, cada criatura gana un contador.
+// params: { counter, amount?, condition? }
+function counterOnCombatStartTemplate() {
+    return {
+        trigger: "onCombatStart",
+
+        run(ctx, params) {
+
+            const { owner, creature } = ctx;
+
+            if (Number(creature.health) <= 0 || !carrierMet(params.condition, ctx)) {
+                return null;
+            }
+
+            return changeCounterWithReactions(
+                owner, creature, params.counter, params.amount ?? 1, owner.terrain, "onCombatStart"
+            );
+        }
+    };
+}
+
 const TEMPLATES = {
     productionOnKill:   productionTemplate("onKill"),
     productionOnHit:    productionTemplate("onHit"),
@@ -2247,7 +2322,7 @@ const TEMPLATES = {
     revealOpponentCard:     revealOpponentCardTemplate(),
     stunRandomBeforeAttack: randomEnemyStatusBeforeAttackTemplate(),
     blockOverkill: blockOverkillTemplate(),
-    redrawHand: sacrificeAllyTemplate(),
+    redrawHand: redrawHandTemplate(),
     peekDeck:   sacrificeAllyTemplate(),
     partnerAura: partnerAuraTemplate(),
     transformOnCombatStart: transformTemplate("onCombatStart"),
@@ -2280,6 +2355,7 @@ const TEMPLATES = {
     stealCounterOnHit:      stealCounterOnHitTemplate(),
     summonInPlaceOnDeath:   summonInPlaceOnDeathTemplate(),
     ignoreDefenses:         ignoreDefensesTemplate(),
+    counterOnCombatStart: counterOnCombatStartTemplate(),
 };
 
 // ---------------------------------------------------------
@@ -2299,7 +2375,7 @@ const CREATURE_ABILITIES = {
   8: [{ template: "copyBoostOnEnter", params: { attack: 1, health: 1 } }],
   9: [{ template: "productionOnHit", params: { resource: "meat",  amount: 1, secondResource: "berry", secondAmount: 1 } }],
   10: [{ template: "productionOnKill", params: { resource: "meat",  amount: 2 } }], // Utahraptor
-  11: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetType: "Acuático", stats: { attack: 1, health: 1 } } }],
+  11: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetFamily: "Reptil", targetType: "Acuático", stats: { attack: 1, health: 1 } } }],
   12: [{ template: "sacrificeAlly", params: { stats: { attack: 2, health: 1 } } }],
   13: [{ template: "productionOnKill", params: { resource: "metal", amount: 2 } }], // Ankylosaurus
   14: [{ template: "boostOnEnterBoard", params: { targets: "allies", targetZone: "productionZone", stats: { health: 1 } } }],
@@ -2318,7 +2394,7 @@ const CREATURE_ABILITIES = {
     { template: "boostOnKill", params: { survives: true, targets: "self", stats: { health: 3 } } }
   ],
   26: [{ template: "partnerAura", params: { zone: "battlefield", partner: "Mammoth", attack: 4, health: 3 } }],
-  27: [{ template: "copyBoostOnEnter", params: { attack: 2, health: 1 } }],
+  27: [{ template: "copyBoostOnEnter", params: { attack: 3, health: 2 } }],
   28: [{ template: "rewardAllySpend", params: { resource: "egg", stats: { attack: 1, health: 1 } } }],
   29: [{ template: "damageTaken",  params: { percent: 10 } }],
   30: [{ template: "boostBeforeAttack", params: { cost: { egg: 1 }, condition: "willFight", targets: "self", stats: { attack: 1, health: 2 } } }],
@@ -2326,7 +2402,7 @@ const CREATURE_ABILITIES = {
   32: [{ template: "boostOnRoundEnd", params: { cost: { meat: 3 }, zone: "battlefield", targets: "allies", targetZone: "battlefield", includeSelf: true, stats: { health: 2 } } }],
   33: [{ template: "boostBeforeAttack", params: { cost: { egg: 1 }, condition: "willAttack", targets: "self", temporary: true, stats: { attack: 4 } } }],
   34: [{ template: "productionOnDeath", params: { resource: "polymer", amount: 3 } }],
-  35: [{ template: "copyBoostOnEnter", params: { attack: 3, health: 2 } }],
+  35: [{ template: "copyBoostOnEnter", params: { attack: 3, health: 3, counters: { adrenaline: 4 } } }],
   36: [{ template: "allyFlatReduction", params: { zone: "battlefield", amount: 2 } }],
   37: [{ template: "growthPerRound", params: { stat: "attack", zone: "battlefield", amount: 4 } }],
   38: [{ template: "reflectDamage", params: { amount: 2 } }],
@@ -2337,8 +2413,12 @@ const CREATURE_ABILITIES = {
   43: [{ template: "conditionalProduction", params: { amount: 2, condition: "terrainActive" } }],
   44: [{ template: "healthPerRound", params: { zone: "any", amount: -3 } }],
   45: [{ template: "counterPerAllyOnEnter", params: { counter: "adrenaline", perAlly: 2 } }],
-  46: [{ template: "rarityLeader", params: { attack: 6 } }],
-  47: [{ template: "damageDealt",  params: { percent: 50,  condition: "sameRarity" } }],
+  46: [{ template: "rarityLeader", params: { attack: 6, strict: true } }],
+  47: [
+        { template: "damageDealt", params: { percent: 100, condition: "isAquatic" } },
+        { template: "damageTaken", params: { percent: 25, condition: "isAquatic" } },
+        { template: "boostOnKill", params: { survives: true, targets: "self", condition: "isAquatic", stats: { health: 4 } } }
+  ],
   48: [{ template: "allyAura", params: { zone: "battlefield", targets: "allies", attack: 3, health: 2 } }],
   49: [{ template: "damageTaken",  params: { percent: 25,  condition: "isHerbivore" } }],
   50: [{ template: "boostOnKill", params: { survives: true, targets: "self", stats: { attack: 3, health: 3 } } }],
@@ -2359,7 +2439,10 @@ const CREATURE_ABILITIES = {
   65: [{ template: "statusOnHitBy", params: { status: "poison", amount: 2 } }],
   66: [{ template: "poisonBoost", params: { amount: 1 } }],
   67: [{ template: "statusImmunity", params: { zone: "battlefield", statuses: ["burn", "freeze"] } }],
-  68: [{ template: "redrawHand", params: { count: 5, stats: { attack: 2, health: 2 } } }],
+  68: [{ template: "redrawHand", params: { count: 5, perDrawn: [
+        { match: { type: "Aéreo" },      stats: { health: 1 } },
+        { match: { habitat: "Jungla" },  stats: { attack: 1 } }
+  ] } }],
   69: [{ template: "attackDebuffOnKilledBy", params: { amount: 1, min: 1 } }],
   70: [{ template: "healthFromDamage", params: { percent: 50 } }],
   71: [{ template: "swapEnemyZones", params: {} }],
@@ -2412,7 +2495,7 @@ const CREATURE_ABILITIES = {
   ],
   94: [{ template: "boostOnCombatStart", params: { cost: { berry: 2 }, targets: "self", counters: { adrenaline: 4 } } }],
   95: [{ template: "counterOnLaneAlly", params: { counter: "adrenaline", amount: 1, zone: "productionZone" } }],
-  96: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetFamily: "Mamífero", stats: { attack: 1, health: 1 } } }],
+  96: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetFamily: "Mamífero", targetType: "Acuático", stats: { attack: 1, health: 1 } } }],
   97: [{ template: "statusOnHitBy", params: { status: "poison", amount: 1 } }],
   98: [{ template: "statusForCounterBeforeAttack", params: { status: "stun", counter: "adrenaline", cost: 3 } }],
   99: [{ template: "boostOnAllyCounterGain", params: { counter: "adrenaline", stats: { attack: 2 } } }],
@@ -2427,6 +2510,12 @@ const CREATURE_ABILITIES = {
   //Ejemplos de Status
   //  99: [{ template: "statusOnHit", params: { status: "burn", amount: 3 } }],   // "Aplica 3 Quemadura al objetivo"
   //  98: [{ template: "statusOnHit", params: { status: "stun" } }],
+
+  //Ejemplo de aumento +1 a categoría específica.
+//   11: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetType: "Acuático", stats: { attack: 1, health: 1 } } }],
+
+//Ejemplo de aumento de daño a misma rareza.
+//  47: [{ template: "damageDealt",  params: { percent: 50,  condition: "sameRarity" } }],
 
   //Ejemplo de bloqueo de daño sobrante
   //  99: [{ template: "blockOverkill", params: {} }],

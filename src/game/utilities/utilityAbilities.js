@@ -12,7 +12,13 @@ export const UTILITY_EFFECTS = {
     5: [{ template: "loseHealth", params: { amount: 3, filter: { type: "Terrestre" } } }],
     12: [{ template: "gainHealth", params: { amount: 1, side: "allies", zone: "battlefield" } }],
     13: [{ template: "gainHealth", params: { amount: 3, side: "allies", zone: "battlefield" } }],
+    14: [{ template: "counterOnTarget", params: { counter: "adrenaline", amount: 8 } }],
     15: [{ template: "cureStatuses", params: { side: "allies" } }],
+    17: [{ template: "purgeAndBoost", params: {
+            filter: { family: "Sinápsido" },
+            boost: { filter: { family: "Dinosaurio" }, stats: { attack: 1, health: 1 } }
+    } }],
+    18: [{ template: "redrawHand", params: { count: 5 } }],
 
     //Aumentar salud en base a familia
     //{ template: "gainHealth", params: { amount: 3, filter: { family: "Mamífero" } } }
@@ -27,6 +33,7 @@ export const TERRAIN_EFFECTS = {
     4: [{ template: "boostOnce", params: { attack: 1, health: 2, condition: "isFish" } }],
     6: [{ template: "healthOnCombatStart", params: { amount: 3, condition: "isDinosaur" } }],
     7: [{ template: "resourceProductionBonus", params: { resource: "egg", amount: 1 } }],
+    9: [{ template: "counterOnCombatStart", params: { counter: "adrenaline", amount: 1 } }],
     10: [
         { template: "creatureStatusImmunity", params: { condition: "isFish" } },
         { template: "creatureStatusImmunity", params: { condition: "isInvertebrate" } }
@@ -34,6 +41,10 @@ export const TERRAIN_EFFECTS = {
     16: [
         { template: "healthOnCombatStart", params: { amount: -2, condition: "isDinosaur" } },
         { template: "boostOnce", params: { attack: 2, condition: "isMammal" } }
+    ],
+    19: [
+        { template: "boostOnce", params: { attack: 2, health: 2, condition: "isDinosaur" } },
+        { template: "boostOnce", params: { attack: 2, health: 2, condition: "isBird" } }
     ],
 
     //Ejemplo de como sería un terreno de aura en vez de permanente

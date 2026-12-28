@@ -119,7 +119,7 @@ export class MenuScene extends Phaser.Scene {
 
         popup.add(
             this.add.rectangle(boxX, boxY, boxWidth, boxHeight, boxColor, 1)
-                .setStrokeStyle(2, 0x78839c)
+                // .setStrokeStyle(2, 0x78839c)
         );
 
         // Área visible del texto (deja espacio a la derecha para la barra).
@@ -172,7 +172,7 @@ export class MenuScene extends Phaser.Scene {
 
         popup.add(
             this.add.rectangle(scrollbarX, viewY + viewHeight / 2, scrollbarWidth, viewHeight, 0x252a38)
-                .setStrokeStyle(1, 0x78839c)
+                // .setStrokeStyle(1, 0x78839c)
         );
 
         const thumbHeight = text.height > 0
@@ -239,7 +239,7 @@ export class MenuScene extends Phaser.Scene {
         const closeY = boxY + boxHeight / 2 - 45;
 
         const closeButton = this.add.rectangle(boxX, closeY, 200, 50, 0x343b4c)
-            .setStrokeStyle(2, 0x78839c)
+            // .setStrokeStyle(2, 0x78839c)
             .setInteractive({ useHandCursor: true });
 
         const closeText = this.add.text(boxX, closeY, "CERRAR", {

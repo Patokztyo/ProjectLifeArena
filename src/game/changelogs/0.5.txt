@@ -5,6 +5,7 @@ Permite crear, editar y compartir hasta 5 mazos por usuario.
 
 
 ===NUEVAS CARTAS===
+Criaturas:
 Deinosuchus - Épica
 Sivatherium - Rara
 Muttaburrasaurus - Rara
@@ -19,19 +20,51 @@ Diadema - Común
 Godsilia - Común
 Oncorhynchus - Común
 
+Terrenos:
+Cretácico - Épica
+Silúrico - Rara
+
+Eventos:
+La Gran Mortandad - Rara
+Migración - Común
+
+Consumibles:
+Brebaje Energético - Rara
+
 ===CAMBIOS GENERALES===
 -Añadida la selección de mazo en modo Local.
 -Eliminados los mazos pre fabricados.
+-Cambiados los nombres de Arctodus (Oso) y Dire Wolf.
 
-===Cambios de Balance===
+Rotación de cartas
+-Fuera: Compsognathus, Megalodon, Diplodocus y Mosasaurus.
+-Vuelven: Gallimimus y Plesiosaurus.
+
+===CAMBIOS DE BALANCE===
+Veneno
+-El daño de veneno aumenta en base a la rareza de la carta afectada.
+
 Gallimimmus
+-Vuelve a la rotación.
 -Nueva Habilidad: Al tener [Terreno] activo consigue +3 [Adrenalina] al terminar turno.
 -Inconsciencia 15 > 25.
 
 Plesiosaurus
+-Vuelve a la rotación.
 -Nueva Habilidad: Al colocarse en el tablero consigue +2 [Adrenalina] por cada aliado en el tablero.
 -Salud 8 > 7.
 -Inconsciencia 85 > 80.
+
+Dire Wolf
+-Habilidad: Aumenta +2 [Ataque] y +1 [Salud] por cada [Direwolf] aliado en el tablero > Aumenta +2 [Salud] y +3 [Ataque] por cada [Direwolf] aliado en el tablero.
+-Salud 4 > 5.
+-Ataque 3 > 5.
+-Inconsciencia 30 > 40.
+
+Allosaurus
+-Habilidad: Aumenta +3 [Ataque] y +2 [Salud] por cada [Allosaurus] aliado en el tablero > Aumenta +3 [Salud], +3 [Ataque] y +4 [Adrenalina] por cada [Allosaurus] aliado en el tablero.
+-Ataque 5 > 6.
+-Inconsciencia 65 > 80.
 
 Trilobite
 -Rareza: Poco Común > Común.
@@ -41,8 +74,24 @@ Trilobite
     -Baya 0 > 1.
     -Carne 0 > 1.
 
+Tapejara
+-Habilidad: Permite regresar las cartas de la Mano al Mazo, barajar y robar 5 cartas una vez por turno para aumentar +2 [Salud] y +2 [Ataque] > Permite rebarajar y robar 5 cartas una vez por turno. Aumenta +1 [Salud] por cada carta [Aérea] y +1 [Ataque] por cada de [Jungla] robadas.
+-Salud 5 > 3.
+-Ataque 3 > 4.
+
+Spinosaurus
+-Habilidad: Aumenta +50% [Daño] contra objetivos de su misma [Rareza] > Aumenta +100% [Daño] contra objetivos [Acuáticos] y reduce -25% [Daño] recibido de estos. Debilitar uno de estos objetivos aumenta +4 [Salud].
+-Hábitat Acuático > Terrestre.
+
+Baryonyx
+-Hábitat Acuático > Terrestre.
+-Salud 4 > 5.
+
 Protoceratops
 -Habilidad: Antes del combate consume 2 [Huevos] para aumentar +3 [Salud] a los aliados [Acuáticos] en [Campo de Batalla] > Antes del combate consume 2 [Huevos] para aumentar +2 [Salud] a los aliados [Acuáticos] en [Campo de Batalla].
+
+Ichthyosaurus
+-Habilidad: Al debilitarse aumenta +1 [Salud] y +1 [Ataque] a los aliados [Acuáticos] en el tablero > Al debilitarse aumenta +1 [Salud] y +1 [Ataque] a los [Reptiles] [Acuáticos] aliados en el tablero.
 
 Megapiranha
 -Hábitat Océano > Río.
@@ -64,3 +113,29 @@ Woolly Rhino
 
 Ichthyosaurus
 -Inconsciencia 15 > 20.
+
+Sabertooth
+-Inconsciencia 30 > 35.
+
+Desmodus
+-Inconsciencia 55 > 60.
+
+Poción Pequeña
+-Rareza Poco Común > Común.
+-Costo 2 > 1.
+
+Poción Grande
+-Rareza Épica > Rara.
+-Costo 4 > 3.
+
+Brebaje Purificador
+-Rareza Legendaria > Épica.
+-Costo 5 > 4.
+
+===CORRECIÓN DE ERRORES===
+General
+-Los problemas de estado ya no se pierden cuando las cartas son movidas por medio de habilidades.
+-Habilidades de intercambio de posiciones ya no requieren que todos los espacios afectados estén ocupados por cartas.
+
+Tyrannosaurus Rex
+-El aumento de ataque ya no debería de activarse cuando hay más cartas legendarios en el Campo de batalla.

@@ -8,6 +8,7 @@ import {
     GRINDER_AMOUNT, GRINDER_HEALTH_COST
 } from "../setupGame.js";
 import { hasAbilityTemplate, canBeDevoured, boostCreature } from "../abilities.js";
+import { utilityNeedsTarget } from "../utilities/utilityLogic.js";
 import { getDietFoodText, getFeedingCost, getToolAmmo } from "../taming.js";
 import { applyAction, stateChecksum, stateSummary, locateCreature } from "../actions.js";
 import { disconnectSocket, request } from "../network.js";
@@ -4069,6 +4070,13 @@ export class GameScene extends Phaser.Scene {
 
         // Consumibles y Eventos: se activan al soltarlos sobre el Campo de Batalla.
         if (dropZone.zone === "activate") {
+
+            // Pide elegir una criatura (ID 14): la carta vuelve a la mano hasta elegir.
+            if (utilityNeedsTarget(card.creature)) {
+                this.startUtilityTargetMode(card.handIndex);
+                return false;
+            }
+
             return this.activateUtility({ type: "activateUtility", handIndex: card.handIndex });
         }
 
@@ -5485,6 +5493,8 @@ export class GameScene extends Phaser.Scene {
         for (const event of events) {
             if (event.type === "stats") {
                 this.showStatsEvent(event, snapshot);
+            } else if (event.type === "counter") {
+                this.showCounterEvent(event, snapshot);
             }
         }
 
@@ -7113,6 +7123,11 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
+        if (this.sacrificeMode?.kind === "utility") {
+            this.confirmUtilityTarget(this.sacrificeMode.handIndex, creature);
+            return;
+        }
+
         // Habilidades activas sin objetivo (ID 4 y 68).
         if (isOwn && activeTemplateOf(creature)) {
 
@@ -7183,6 +7198,70 @@ export class GameScene extends Phaser.Scene {
         ).setOrigin(0.5).setDepth(200);
 
         this.sacrificeMode = { carrier, marks, hint };
+    }
+
+    // Consumible con objetivo: marca las criaturas de ambos tableros y espera un clic.
+    startUtilityTargetMode(handIndex) {
+
+        this.clearHandSelection();
+        this.cancelSacrificeMode();
+
+        const marks = [];
+
+        for (const player of [this.player1, this.player2]) {
+            for (const key of ["battlefieldVisual", "productionZoneVisual"]) {
+                for (const card of player[key]?.list ?? []) {
+
+                    if (!card.creatureRef) {
+                        continue;
+                    }
+
+                    const color = player === this.player1 ? 0x7CFC90 : 0xff5555;
+
+                    marks.push(
+                        this.add.rectangle(card.x, card.y, 66, 90, color, 0.15)
+                            .setStrokeStyle(2, color)
+                            .setDepth(20)
+                    );
+                }
+            }
+        }
+
+        if (marks.length === 0) {
+            this.showFloatingMessage("No hay criaturas en el tablero.", "#ff7777");
+            return;
+        }
+
+        const hint = this.add.text(
+            800, 450,
+            "Elige una criatura (tuya o del rival) · clic en el vacío para cancelar",
+            {
+                fontSize: "13px",
+                color: "#facc15",
+                backgroundColor: "#171923",
+                padding: { x: 10, y: 5 }
+            }
+        ).setOrigin(0.5).setDepth(200);
+
+        this.sacrificeMode = { kind: "utility", handIndex, marks, hint };
+    }
+
+    confirmUtilityTarget(handIndex, creature) {
+
+        const own = locateCreature(this.player1, creature);
+        const place = own ?? locateCreature(this.player2, creature);
+
+        if (!place) {
+            return;
+        }
+
+        this.cancelSacrificeMode();
+
+        this.activateUtility({
+            type: "activateUtility",
+            handIndex,
+            target: { side: own ? "own" : "enemy", ...place }
+        });
     }
 
     cancelSacrificeMode() {
@@ -7556,6 +7635,11 @@ export class GameScene extends Phaser.Scene {
             this.buildBoard();
             this.processRemoteQueue();
         }
+
+        // Cartas nuevas del evento "Rebaraja y roba" (solo las ve quien lo activó).
+        if (owner === this.player1 && result.drawn?.length) {
+            await this.playDrawAnimation();
+        }
     }
 
     // Efectos de la utilidad: cambios de Salud, estados curados, recursos y criaturas caídas.
@@ -7582,6 +7666,8 @@ export class GameScene extends Phaser.Scene {
                 this.showStatsEvent(event, snapshot);
             } else if (event.type === "status") {
                 this.showStatusEvent(event, snapshot);
+            } else if (event.type === "counter") {
+                this.showCounterEvent(event, snapshot);
             } else if (event.type === "resources") {
                 this.showResourceGains(event);
             }

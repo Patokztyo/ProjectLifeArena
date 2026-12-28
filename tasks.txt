@@ -1,6 +1,13 @@
 Pendientes
 -Añadir visual para la cantidad de cartas perdidas.
--Cambiar los tipos de dieta a tipos separados en lugar de ser un tipo fijo.
+-Viento favorable no es favorable.
+-Invertir orden de ataque cada ronda con una representación visual.
+-Habilidades de cambio funcionar cuando no hay aliado.
+-Daño sobrante fijo previo al aumento.
+-Buff Utilidades.
+-Se limpian problemas de estado al cambiar de posición.
+-Mantener la primer carta blanca gratis aunque se jueguen otras.
+-Rex Bug.
 
 Roadmap
 -Deck Builder.
@@ -11,3 +18,6 @@ Roadmap
 
 Conceptos
 -Mecánica de llamar cartas de criaturas.
+-Multiplicador de recursos en base a la ronda y al recurso consumido.
+-Log de opciones por turno.
+-Buscar una forma de ganar más rápido en late game.

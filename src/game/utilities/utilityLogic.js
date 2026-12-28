@@ -1,5 +1,5 @@
 import { UTILITY_EFFECTS } from "./utilityAbilities.js";
-import { boostCreature, grantResources, BASIC_RESOURCES } from "../abilities.js";
+import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions } from "../abilities.js";
 import { removeStatus } from "../statusEffects.js";
 
 const BOARD_ZONES = ["battlefield", "productionZone"];
@@ -55,6 +55,12 @@ const statsEvent = (target, changes) => ({
     creature: target.creature,
     changes
 });
+
+// Utilidades que piden elegir una criatura del tablero.
+const TARGETED_TEMPLATES = new Set(["counterOnTarget"]);
+
+export const utilityNeedsTarget = card =>
+    (UTILITY_EFFECTS[card?.id] ?? []).some(effect => TARGETED_TEMPLATES.has(effect.template));
 
 // Plantillas de efectos. Cada una recibe { gameState, owner, card } y sus params,
 // y devuelve eventos para la interfaz.
@@ -146,6 +152,85 @@ const UTILITY_TEMPLATES = {
 
         // Todo se etiqueta "utility" para que se anime junto al resto del efecto.
         return summonTerrain(params.terrain).map(event => ({ ...event, trigger: "utility" }));
+    },
+
+    // ID 14: suma un contador a la criatura que eligió el jugador (tools.target).
+    counterOnTarget({ gameState, target }, params) {
+
+        if (!target || Number(target.health) <= 0) {
+            return [];
+        }
+
+        const targetOwner = gameState.players.find(player =>
+            player.battlefield.includes(target) || player.productionZone.includes(target)
+        );
+
+        if (!targetOwner) {
+            return [];
+        }
+
+        return changeCounterWithReactions(
+            targetOwner, target, params.counter, params.amount, target, "utility"
+        ) ?? [];
+    },
+
+    // ID 17: las criaturas que cumplan "filter" caen al Cementerio (de cada jugador por
+    // separado) y las aliadas que cumplan "boost.filter" ganan stats por cada una que cayó.
+    purgeAndBoost({ gameState }, params) {
+
+        const events = [];
+
+        for (const player of gameState.players) {
+
+            const fallen = selectTargets(gameState, player, { side: "allies", filter: params.filter });
+
+            if (fallen.length === 0) {
+                continue;
+            }
+
+            for (const target of fallen) {
+
+                const lost = Number(target.creature.health);
+
+                // forcedOut: removeDefeatedCreatures la retira sin dejarla evitar la caída.
+                target.creature.health = 0;
+                target.creature.forcedOut = true;
+
+                events.push(statsEvent(target, { health: -lost }));
+            }
+
+            const stats = {};
+
+            for (const stat of ["attack", "health"]) {
+
+                const perCard = params.boost.stats?.[stat] ?? 0;
+
+                if (perCard) {
+                    stats[stat] = perCard * fallen.length;
+                }
+            }
+
+            for (const ally of selectTargets(gameState, player, { side: "allies", filter: params.boost.filter })) {
+
+                const changes = boostCreature(ally.creature, stats);
+
+                if (Object.keys(changes).length > 0) {
+                    events.push(statsEvent(ally, changes));
+                }
+            }
+        }
+
+        return events;
+    },
+
+    // ID 18: la mano vuelve al Mazo, se baraja y se roban cartas (solo quien la activó).
+    redrawHand({ owner, redrawHand }, params) {
+
+        if (redrawHand) {
+            redrawHand(params.count ?? 5);
+        }
+
+        return [];
     },
 };
 

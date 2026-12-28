@@ -17,7 +17,7 @@ import {
     triggerTerrain, getResourceProductionBonus, getGrantedProduction, canBeDevoured,
     boostCreature, ignoresDefenses
 } from "./abilities";
-import { runUtilityEffects } from "./utilities/utilityLogic.js";
+import { runUtilityEffects, utilityNeedsTarget } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, clearStatuses, advanceStatuses } from "./statusEffects";
 import { random, setSeed } from "./random.js";
 import { clearCounters, takeDeathCounters } from "./combatComplements.js";
@@ -486,6 +486,45 @@ export function checkActiveAbility(gameState, creature) {
     return null;
 }
 
+// La mano vuelve al Mazo, se baraja (con random(): igual en online) y se roban "count" cartas.
+function redrawPlayerHand(player, count) {
+
+    player.deck.push(...player.hand.splice(0));
+    shuffle(player.deck);
+
+    const drawn = [];
+
+    for (let i = 0; i < count; i++) {
+
+        const card = drawCard(player);
+
+        if (card) {
+            drawn.push(card);
+        }
+    }
+
+    // La interfaz las anima como las cartas robadas al empezar el turno.
+    player.drawnThisTurn = drawn;
+
+    return drawn;
+}
+
+// Criatura del tablero señalada por una acción: { side: "own" | "enemy", zone, slot }.
+function resolveBoardTarget(gameState, ref) {
+
+    if (!ref || !["own", "enemy"].includes(ref.side) || !["battlefield", "productionZone"].includes(ref.zone)) {
+        return null;
+    }
+
+    const player = ref.side === "own"
+        ? gameState.currentPlayer
+        : gameState.players.find(p => p !== gameState.currentPlayer);
+
+    const creature = player?.[ref.zone]?.[ref.slot] ?? null;
+
+    return creature && Number(creature.health) > 0 ? creature : null;
+}
+
 // Usa la habilidad activa de una criatura (ID 4: ver el Mazo / ID 68: renovar la mano).
 // La mejora de estadísticas solo la recibe la criatura que la activó.
 export function useActiveAbility(gameState, carrier) {
@@ -506,37 +545,18 @@ export function useActiveAbility(gameState, carrier) {
     const result = { success: true, template, carrier };
 
     if (template === "redrawHand") {
-
         const { count = 5 } = getAbilityParams(carrier, template);
-
-        // La mano vuelve al Mazo, se baraja (con random(): igual en online) y se roba.
-        player.deck.push(...player.hand.splice(0));
-        shuffle(player.deck);
-
-        const drawn = [];
-
-        for (let i = 0; i < count; i++) {
-
-            const card = drawCard(player);
-
-            if (card) {
-                drawn.push(card);
-            }
-        }
-
-        // La interfaz las anima como las cartas robadas al empezar el turno.
-        player.drawnThisTurn = drawn;
+        const drawn = redrawPlayerHand(player, count);
 
         result.drawn = drawn;
         result.message = `${carrier.name}: regresó tu mano al Mazo y robaste ${drawn.length} cartas.`;
 
     } else {
-
         result.peeked = player.deck[0];
         result.message = `${carrier.name}: la siguiente carta de tu Mazo es ${result.peeked.name}.`;
     }
 
-    result.abilityEvents = triggerAbilities(carrier, "onActivate", { owner: player });
+    result.abilityEvents = triggerAbilities(carrier, "onActivate", { owner: player, drawn: result.drawn ?? [] });
 
     return result;
 }
@@ -1001,8 +1021,10 @@ function removeDefeatedCreatures(gameState, abilityEvents, cause = "utility") {
                     continue;
                 }
 
-                // ¿Evita caer?
-                const saved = triggerAbilities(creature, "onWouldDie", { gameState, owner: player });
+                // ¿Evita caer? (no, si la enviaron directo al Cementerio: utilidad ID 17)
+                const saved = creature.forcedOut
+                    ? []
+                    : triggerAbilities(creature, "onWouldDie", { gameState, owner: player });
 
                 if (saved.length > 0) {
                     abilityEvents.push(...saved);
@@ -1024,7 +1046,7 @@ function removeDefeatedCreatures(gameState, abilityEvents, cause = "utility") {
 
 // Activar un Consumible o un Evento desde la mano (gasta Combustible = costo).
 // No ocupa espacio: hace su efecto y se va directo al Cementerio de quien la activó.
-export function activateUtility(gameState, handIndex) {
+export function activateUtility(gameState, handIndex, targetRef = null) {
 
     const player = gameState.currentPlayer;
 
@@ -1056,12 +1078,28 @@ export function activateUtility(gameState, handIndex) {
         };
     }
 
+    // Algunas utilidades piden elegir una criatura del tablero (ID 14).
+    let target = null;
+
+    if (utilityNeedsTarget(card)) {
+
+        target = resolveBoardTarget(gameState, targetRef);
+
+        if (!target) {
+            return { success: false, message: "Elige una criatura del tablero." };
+        }
+    }
+
     player.gasoline = gasoline - cost;
     player.hand.splice(handIndex, 1);
 
     // Efecto, y después las criaturas que se quedaron sin Salud.
+    let drawn = null;
+
     const abilityEvents = runUtilityEffects(gameState, player, card, {
-        summonTerrain: name => summonTerrain(gameState, player, name)
+        summonTerrain: name => summonTerrain(gameState, player, name),
+        target,
+        redrawHand: count => (drawn = redrawPlayerHand(player, count))
     });
     const defeatedCreatures = removeDefeatedCreatures(gameState, abilityEvents);
 
@@ -1072,6 +1110,7 @@ export function activateUtility(gameState, handIndex) {
         success: true,
         activated: true,
         utility: card,
+        drawn,
         abilityEvents,
         defeatedCreatures,
         message: `${card.name} se activó.`
@@ -2878,6 +2917,7 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
 
     card.bonuses = null;
     card.deathPrevented = false;
+    card.forcedOut = false;
     card.productionTicks = 0;
     card.transformed = false;
     clearStatuses(card);

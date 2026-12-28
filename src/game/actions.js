@@ -81,7 +81,7 @@ export function applyAction(gameState, action) {
             break;
 
         case "activateUtility":
-            result = activateUtility(gameState, action.handIndex);
+            result = activateUtility(gameState, action.handIndex, action.target ?? null);
             break;
 
         case "grind":

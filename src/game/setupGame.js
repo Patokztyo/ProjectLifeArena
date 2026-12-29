@@ -15,9 +15,9 @@ import {
     refreshAuras, getTemporaryAttack, expireTemporaryBonuses, getReflectDamage,
     ignoresBattlefield, hasAbilityTemplate, blocksOverkill, getAbilityParams,
     triggerTerrain, getResourceProductionBonus, getGrantedProduction, canBeDevoured,
-    boostCreature, ignoresDefenses
+    boostCreature, ignoresDefenses, huntsCorners, getDamageTakenFlat
 } from "./abilities";
-import { runUtilityEffects, utilityNeedsTarget } from "./utilities/utilityLogic.js";
+import { runUtilityEffects, utilityNeedsTarget, utilityBlocked } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, clearStatuses, advanceStatuses } from "./statusEffects";
 import { random, setSeed } from "./random.js";
 import { clearCounters, takeDeathCounters } from "./combatComplements.js";
@@ -584,6 +584,78 @@ function findTargetSlot(zone, preferredSlot, isAlive = () => true) {
     return -1;
 }
 
+// Objetivo en una zona del rival (Campo de Batalla o Zona de Producción) para un atacante,
+// con las esquinas eligiendo primero.
+//   attackerSlot: espacio del atacante (0, 1 o 2); su rival "de frente" es 2 - attackerSlot.
+//   picks: { all: espacios elegidos por esquinas, diverted: los que una esquina tomó sin tenerlo de frente }
+//   cornerHunter (ID 108): esquina -> esquina contraria, de frente, centro; centro -> esquinas, centro.
+// Devuelve el espacio del objetivo, o -1 si no hay ninguno.
+function findBattlefieldTarget(zone, attackerSlot, isAlive, picks, cornerHunter = false) {
+
+    const alive = slot => Boolean(zone[slot]) && isAlive(zone[slot]);
+    const opposite = 2 - attackerSlot;
+
+    if (cornerHunter) {
+
+        const order = attackerSlot === 1 ? [0, 2, 1] : [attackerSlot, opposite, 1];
+        const slot = order.find(alive);
+
+        if (slot === undefined) {
+            return -1;
+        }
+
+        if (attackerSlot !== 1) {
+
+            picks.all.add(slot);
+
+            if (slot !== opposite) {
+                picks.diverted.add(slot);
+            }
+        }
+
+        return slot;
+    }
+
+    // Esquinas: de frente -> centro (nunca la esquina lejana).
+    if (attackerSlot !== 1) {
+
+        for (const slot of [opposite, 1]) {
+
+            if (!alive(slot)) {
+                continue;
+            }
+
+            picks.all.add(slot);
+
+            if (slot !== opposite) {
+                picks.diverted.add(slot);
+            }
+
+            return slot;
+        }
+
+        return -1;
+    }
+
+    // Centro: de frente, salvo que una esquina se lo haya quitado.
+    if (alive(1)) {
+
+        if (picks.diverted.has(1)) {
+
+            const side = [0, 2].find(slot => alive(slot) && !picks.all.has(slot));
+
+            if (side !== undefined) {
+                return side;
+            }
+        }
+
+        return 1;
+    }
+
+    // Sin nadie de frente: cualquier lado vivo.
+    return [0, 2].find(alive) ?? -1;
+}
+
 // Ataque real de una criatura: base + bonos de habilidades pasivas.
 export function effectiveAttack(creature, owner) {
     const base = Number(creature.attack) || 0;
@@ -620,6 +692,9 @@ function calculateHitDamage(baseDamage, source, sourceOwner, target, targetOwner
                 flat += getAllyFlatReduction(ally, { owner: targetOwner });
             }
         }
+
+        // Reducción fija propia del objetivo (Terreno ID 20).
+        flat += getDamageTakenFlat(target, { owner: targetOwner, other: source });
 
         damage = Math.max(0, damage - flat);
 
@@ -933,6 +1008,43 @@ export function resolveDevour(gameState, handIndex = null) {
     return { success: true, devoured: card, carrier, abilityEvents };
 }
 
+// Acción "search" (evento ID 21): indexes = posiciones del Mazo que se toman (hasta pending.count).
+export function resolveSearch(gameState, indexes = []) {
+
+    const player = gameState.currentPlayer;
+    const pending = player?.pendingSearch;
+
+    if (!pending) {
+        return { success: false, message: "No hay nada que buscar." };
+    }
+
+    const unique = [...new Set(indexes)];
+
+    const valid = unique.length === indexes.length &&
+        unique.length <= pending.count &&
+        unique.every(index => Number.isInteger(index) && index >= 0 && index < player.deck.length) &&
+        player.hand.length + unique.length <= 9;
+
+    if (!valid) {
+        return { success: false, message: "Selección no válida." };
+    }
+
+    // En el orden en que se eligieron.
+    const found = indexes.map(index => player.deck[index]);
+
+    [...indexes].sort((a, b) => b - a).forEach(index => player.deck.splice(index, 1));
+
+    player.hand.push(...found);
+    shuffle(player.deck);   // con random(): igual en online
+
+    player.pendingSearch = null;
+
+    // La interfaz las anima como cartas robadas.
+    player.drawnThisTurn = found;
+
+    return { success: true, found, abilityEvents: [] };
+}
+
 // Coloca a las cartas devoradas cuya devoradora cayó. Agrega los eventos a abilityEvents.
 export function resolveSuccessions(gameState, abilityEvents = [], phase = "combat") {
 
@@ -1076,6 +1188,12 @@ export function activateUtility(gameState, handIndex, targetRef = null) {
             success: false,
             message: `Necesitas ${cost} de Combustible para activar ${card.name} (tienes ${gasoline}).`
         };
+    }
+
+    const blocked = utilityBlocked(card, player);
+
+    if (blocked) {
+        return { success: false, message: blocked };
     }
 
     // Algunas utilidades piden elegir una criatura del tablero (ID 14).
@@ -1503,7 +1621,11 @@ function planAttacks(gameState) {
 
     for (const { attacker, defender } of combatants) {
 
-        for (let slot = 0; slot < 3; slot++) {
+        // Las esquinas eligen objetivo primero; después el centro (cada zona lleva su cuenta).
+        const picks = { all: new Set(), diverted: new Set() };
+        const productionPicks = { all: new Set(), diverted: new Set() };
+
+        for (const slot of [0, 2, 1]) {
 
             const attackingCreature = attacker.battlefield[slot];
 
@@ -1513,6 +1635,7 @@ function planAttacks(gameState) {
             }
 
             const attack = effectiveAttack(attackingCreature, attacker);
+            const hunter = huntsCorners(attackingCreature, { owner: attacker });
 
             let target = null;
             let targetType = null;
@@ -1522,7 +1645,7 @@ function planAttacks(gameState) {
 
             let targetSlot = ignoresFront
                 ? -1
-                : findTargetSlot(defender.battlefield, 2 - slot, isAlive);
+                : findBattlefieldTarget(defender.battlefield, slot, isAlive, picks, hunter);
 
             if (targetSlot !== -1) {
 
@@ -1531,7 +1654,7 @@ function planAttacks(gameState) {
 
             } else {
 
-                targetSlot = findTargetSlot(defender.productionZone, 2 - slot, isAlive);
+                targetSlot = findBattlefieldTarget(defender.productionZone, slot, isAlive, productionPicks, hunter);
 
                 if (targetSlot !== -1) {
 
@@ -2918,6 +3041,8 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
     card.bonuses = null;
     card.deathPrevented = false;
     card.forcedOut = false;
+    card.copyUsed = false;
+    card.forcedOut = false;
     card.productionTicks = 0;
     card.transformed = false;
     clearStatuses(card);
@@ -2947,8 +3072,26 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
         deathSlot: slot,
         summonCreature: gameState
             ? (name, summonSlot, zone) => summonCreature(gameState, player, name, summonSlot, zone)
+            : null,
+        summonTerrain: gameState
+            ? terrainName => summonTerrain(gameState, player, terrainName, card)
             : null
     });
+
+    // ID 107: las aliadas que reaccionan a que otra caiga (la carta ya salió del tablero).
+    const allyEvents = gameState
+        ? boardCreatures(player)
+            .filter(ally => ally !== card && Number(ally.health) > 0)
+            .flatMap(ally => triggerAbilities(ally, "onAllyDeath", { owner: player, gameState, fallen: card }))
+            .map(event => ({ ...event, cause: card }))
+        : [];
+
+    // Si copió una habilidad, la devuelve (después de su "al retirarse").
+    if (card.originalAbility) {
+        card.abilityID = card.originalAbility.abilityID;
+        card.abilityText = card.originalAbility.abilityText;
+        card.originalAbility = null;
+    }
 
     // Hasta después de eso, vuelve a ser la carta original.
     if (card.originalForm) {
@@ -2958,6 +3101,7 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
 
     return [
         ...deathEvents,
+        ...allyEvents,
         ...refreshAuras(player, card)
     ];
 }

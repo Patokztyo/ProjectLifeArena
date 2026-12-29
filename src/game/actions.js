@@ -8,7 +8,7 @@
 import {
     startTaming, continueTaming, placeTamedCreature, placeFirstCreature, placeTerrain,
     craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility,
-    useGrinder, resolveDevour
+    useGrinder, resolveDevour, resolveSearch
 } from "./setupGame.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
@@ -92,9 +92,16 @@ export function applyAction(gameState, action) {
             result = resolveDevour(gameState, action.handIndex ?? null);
             break;
 
+        case "search":
+            result = resolveSearch(gameState, action.indexes ?? []);
+            break;
+
         case "endTurn": {
             if (gameState.currentPlayer.pendingDevour) {
                 return { ok: false, result: { success: false, message: "Primero decide si devoras una criatura." } };
+            }
+            if (gameState.currentPlayer.pendingSearch) {
+                return { ok: false, result: { success: false, message: "Primero elige las cartas que buscas en tu Mazo." } };
             }
             result = endPlayerTurn(gameState);
             return { ok: true, result };

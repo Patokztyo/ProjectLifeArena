@@ -548,6 +548,22 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
+        if (action.type === "search") {
+
+            const owner = this.gameState.currentPlayer;   // quien busca (el rival)
+            const result = this.act(action, { remote: true, message });
+
+            this.refreshDeckLabels();
+            this.drawPlayer2Hand();
+            this.refreshResourcesPanels();
+
+            if (result.success && this.online) {
+                this.showSearchReveal(owner, result.found);
+            }
+
+            return;
+        }
+
         const snapshot = this.placementSwapsZones(action)
             ? this.captureCombatSnapshot()
             : null;
@@ -1128,6 +1144,7 @@ export class GameScene extends Phaser.Scene {
 
         card.attackText = attackText;
         card.healthText = healthText;
+        card.abilityLabel = abilityText;
 
         if (creature.devoured) {
             // Bordes de la carta devorada asomando por detrás (abajo a la derecha).
@@ -2451,6 +2468,181 @@ export class GameScene extends Phaser.Scene {
         });
 
         skip.on("pointerdown", () => finish(null));
+    }
+
+    checkPendingSearch() {
+
+        const player = this.gameState?.currentPlayer;
+
+        if (!player?.pendingSearch || this.searchPrompt || this.gameOver || !this.canActNow()) {
+            return;
+        }
+
+        this.openSearchPrompt();
+    }
+
+    refreshDeckLabels() {
+        for (const player of [this.player1, this.player2]) {
+            player.deckLabel?.setText(`MAZO\n${player.deck.length}`);
+        }
+    }
+
+    // Evento ID 21: elegir hasta N cartas del Mazo.
+    openSearchPrompt() {
+
+        const player = this.gameState.currentPlayer;
+        const pending = player.pendingSearch;
+
+        // Orden de la lista: criaturas primero, por Rareza y nombre (no revela el orden del Mazo).
+        const options = player.deck
+            .map((card, index) => ({ card, index }))
+            .sort((a, b) =>
+                Number(Boolean(a.card.isUtility)) - Number(Boolean(b.card.isUtility)) ||
+                Number(a.card.rarity) - Number(b.card.rarity) ||
+                String(a.card.name).localeCompare(String(b.card.name))
+            );
+
+        const layer = this.add.container(0, 0).setDepth(3100);
+        this.searchPrompt = layer;
+
+        layer.add(this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.88).setInteractive());
+
+        layer.add(this.add.text(800, 40, `Busca hasta ${pending.count} cartas en tu Mazo`, {
+            fontSize: "30px", color: "#facc15", fontStyle: "bold"
+        }).setOrigin(0.5));
+
+        layer.add(this.add.text(800, 78, "Clic para elegir · clic derecho para inspeccionar. Después se rebaraja el Mazo.", {
+            fontSize: "16px", color: "#e2e8f0"
+        }).setOrigin(0.5));
+
+        const counterText = this.add.text(800, 108, "", { fontSize: "18px", color: "#ffffff" }).setOrigin(0.5);
+        layer.add(counterText);
+
+        // Cuadrícula: se reduce la escala hasta que todas quepan.
+        let scale = 0.42;
+        let cols = 1;
+        let rows = 1;
+
+        const fit = () => {
+            cols = Math.max(1, Math.floor(1500 / (215 * scale + 10)));
+            rows = Math.ceil(options.length / cols);
+        };
+
+        fit();
+
+        while (rows * (300 * scale + 10) > 560 && scale > 0.2) {
+            scale -= 0.02;
+            fit();
+        }
+
+        const cellW = 215 * scale + 10;
+        const cellH = 300 * scale + 10;
+        const gridTop = 130 + (560 - rows * cellH) / 2 + cellH / 2;
+
+        const selected = [];   // posiciones del Mazo, en el orden elegido
+        const marks = new Map();
+
+        const confirm = this.add.rectangle(800, 800, 300, 56, 0x16a34a).setInteractive({ useHandCursor: true });
+        const confirmText = this.add.text(800, 800, "", {
+            fontSize: "22px", color: "#ffffff", fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        layer.add([confirm, confirmText]);
+
+        const refresh = () => {
+            counterText.setText(`Seleccionadas: ${selected.length}/${pending.count}`);
+            confirmText.setText(selected.length > 0 ? "AÑADIR A LA MANO" : "NO TOMAR NINGUNA");
+            marks.forEach((mark, index) => mark.setVisible(selected.includes(index)));
+        };
+
+        options.forEach((option, i) => {
+
+            const row = Math.floor(i / cols);
+            const inRow = Math.min(cols, options.length - row * cols);
+            const x = 800 + ((i % cols) - (inRow - 1) / 2) * cellW;
+            const y = gridTop + row * cellH;
+
+            const cardObject = this.drawAnyCard(option.card, 0, 0).setPosition(x, y).setScale(scale);
+
+            const mark = this.add.rectangle(x, y, 215 * scale + 6, 300 * scale + 6)
+                .setStrokeStyle(4, 0xfacc15).setVisible(false);
+
+            const hit = this.add.rectangle(x, y, 215 * scale, 300 * scale, 0xffffff, 0.001)
+                .setInteractive({ useHandCursor: true });
+
+            hit.on("pointerdown", pointer => {
+
+                if (pointer.rightButtonDown()) {
+                    this.showCardPreview(option.card, "creature");
+                    this.cardPreview?.setDepth(3200);
+                    return;
+                }
+
+                const at = selected.indexOf(option.index);
+
+                if (at !== -1) {
+                    selected.splice(at, 1);
+                } else if (selected.length < pending.count) {
+                    selected.push(option.index);
+                } else {
+                    this.showFloatingMessage(`Máximo ${pending.count} cartas.`, "#ff7777");
+                    return;
+                }
+
+                refresh();
+            });
+
+            marks.set(option.index, mark);
+            layer.add([cardObject, mark, hit]);
+        });
+
+        confirm.on("pointerdown", async () => {
+
+            layer.destroy();
+            this.searchPrompt = null;
+
+            const result = this.act({ type: "search", indexes: [...selected] });
+
+            if (!result?.success) {
+                this.showFloatingMessage(result?.message ?? "No se pudo buscar.", "#ff7777");
+                return;
+            }
+
+            this.drawHand();
+            this.refreshDeckLabels();
+            await this.playDrawAnimation();
+        });
+
+        refresh();
+    }
+
+    // Cartas que el rival tomó de su Mazo (solo en online).
+    showSearchReveal(owner, cards) {
+
+        if (!cards?.length) {
+            return;
+        }
+
+        const layer = this.add.container(0, 0).setDepth(3300);
+
+        const overlay = this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.8).setInteractive();
+        overlay.on("pointerdown", () => layer.destroy());
+        layer.add(overlay);
+
+        layer.add(this.add.text(800, 60, `${this.getPlayerName(owner)} buscó en su Mazo`, {
+            fontSize: "26px", color: "#facc15", fontStyle: "bold", stroke: "#000000", strokeThickness: 3
+        }).setOrigin(0.5));
+
+        const spacing = 260;
+
+        cards.forEach((card, i) => {
+            layer.add(
+                this.drawAnyCard(card, 0, 0)
+                    .setPosition(800 + (i - (cards.length - 1) / 2) * spacing, 450)
+            );
+        });
+
+        layer.add(this.add.text(800, 860, "Clic para cerrar", { fontSize: "16px", color: "#e2e8f0" }).setOrigin(0.5));
     }
     
     showCraftingPopup(player, playerName) {
@@ -4664,6 +4856,11 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
+        if (this.gameState.currentPlayer?.pendingSearch) {
+            this.checkPendingSearch();
+            return;
+        }
+
         this.runEndTurn();
     }
 
@@ -5702,6 +5899,43 @@ export class GameScene extends Phaser.Scene {
         const events = snapshot.events ?? [];
         snapshot.summonsPlayed ??= new Set();
 
+        // ID 109: Terreno colocado al caer.
+        for (const event of events) {
+
+            if (event.type !== "terrain" || event.trigger !== "onDeath" ||
+                event.source !== defeat.creature || snapshot.summonsPlayed.has(event)) {
+                continue;
+            }
+
+            snapshot.summonsPlayed.add(event);
+
+            this.drawTerrainSlot();
+            this.pulseTerrain();
+            this.showFloatingMessage(`${event.card.name} entró al espacio de Terreno.`, "#facc15");
+            await this.wait(700);
+        }
+
+        // ID 107: una aliada copia la habilidad de la que cayó.
+        for (const event of events) {
+
+            if (event.type !== "copyAbility" || event.cause !== defeat.creature ||
+                snapshot.summonsPlayed.has(event)) {
+                continue;
+            }
+
+            snapshot.summonsPlayed.add(event);
+
+            snapshot.cards.get(event.creature)?.abilityLabel
+                ?.setText(event.abilityText?.trim() || "Sin habilidad.");
+
+            this.showFloatingMessage(
+                `${event.creature.name} copió la habilidad de ${event.from.name}.`,
+                "#facc15"
+            );
+            await this.wait(700);
+        }
+
+        // ID 104: invocaciones al caer.
         const summons = events.filter(event =>
             event.type === "summon" &&
             event.trigger === "onDeath" &&
@@ -7637,8 +7871,15 @@ export class GameScene extends Phaser.Scene {
         }
 
         // Cartas nuevas del evento "Rebaraja y roba" (solo las ve quien lo activó).
-        if (owner === this.player1 && result.drawn?.length) {
-            await this.playDrawAnimation();
+        if (owner === this.player1) {
+
+            // Cartas nuevas del evento "Rebaraja y roba" (ID 18).
+            if (result.drawn?.length) {
+                await this.playDrawAnimation();
+            }
+
+            // Evento "Busca" (ID 21): abre la selección del Mazo.
+            this.checkPendingSearch();
         }
     }
 

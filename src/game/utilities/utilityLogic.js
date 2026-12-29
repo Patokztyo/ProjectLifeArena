@@ -1,5 +1,5 @@
 import { UTILITY_EFFECTS } from "./utilityAbilities.js";
-import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions } from "../abilities.js";
+import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions, hasAbilityTemplate } from "../abilities.js";
 import { removeStatus } from "../statusEffects.js";
 
 const BOARD_ZONES = ["battlefield", "productionZone"];
@@ -38,7 +38,11 @@ function selectTargets(gameState, owner, params) {
         for (const zone of zones) {
             for (const creature of player[zone]) {
 
-                if (creature && Number(creature.health) > 0 && matchesFilter(creature, params.filter)) {
+                if (
+                    creature && Number(creature.health) > 0 &&
+                    matchesFilter(creature, params.filter) &&
+                    (!params.hasTemplate || hasAbilityTemplate(creature, params.hasTemplate))
+                ) {
                     targets.push({ creature, owner: player });
                 }
             }
@@ -61,6 +65,29 @@ const TARGETED_TEMPLATES = new Set(["counterOnTarget"]);
 
 export const utilityNeedsTarget = card =>
     (UTILITY_EFFECTS[card?.id] ?? []).some(effect => TARGETED_TEMPLATES.has(effect.template));
+
+const HAND_LIMIT = 9;   // el mismo tope de drawCard()
+
+// Motivo por el que una utilidad no se puede jugar ahora (null = sí se puede).
+export function utilityBlocked(card, player) {
+
+    for (const effect of UTILITY_EFFECTS[card?.id] ?? []) {
+
+        if (effect.template !== "searchDeck") {
+            continue;
+        }
+
+        if (player.hand.length >= HAND_LIMIT) {
+            return "Tu mano está llena.";
+        }
+
+        if (player.deck.length === 0) {
+            return "Tu mazo está vacío.";
+        }
+    }
+
+    return null;
+}
 
 // Plantillas de efectos. Cada una recibe { gameState, owner, card } y sus params,
 // y devuelve eventos para la interfaz.
@@ -229,6 +256,32 @@ const UTILITY_TEMPLATES = {
         if (redrawHand) {
             redrawHand(params.count ?? 5);
         }
+
+        return [];
+    },
+
+    // ID 22: mejora permanente a las criaturas que cumplan el filtro (por Salud/Ataque).
+    // params: { stats: { attack?, health? }, side?, zone?, filter?, hasTemplate? }
+    gainStats({ gameState, owner }, params) {
+
+        const events = [];
+
+        for (const target of selectTargets(gameState, owner, params)) {
+
+            const changes = boostCreature(target.creature, params.stats ?? {});
+
+            if (Object.keys(changes).length > 0) {
+                events.push(statsEvent(target, changes));
+            }
+        }
+
+        return events;
+    },
+
+    // ID 21: deja pendiente buscar cartas en el Mazo (la elección es la acción "search").
+    searchDeck({ owner }, params) {
+
+        owner.pendingSearch = { count: params.count ?? 2 };
 
         return [];
     },

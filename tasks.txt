@@ -1,18 +1,10 @@
 Pendientes
 -Añadir visual para la cantidad de cartas perdidas.
--Viento favorable no es favorable.
 -Invertir orden de ataque cada ronda con una representación visual.
--Habilidades de cambio funcionar cuando no hay aliado.
 -Daño sobrante fijo previo al aumento.
--Buff Utilidades.
--Se limpian problemas de estado al cambiar de posición.
 -Mantener la primer carta blanca gratis aunque se jueguen otras.
--Rex Bug.
 
 Roadmap
--Deck Builder.
---Base de Datos.
--Mecánica de Adrenalina.
 -Jugar contra CPU.
 -Modo Rogue-Like.
 

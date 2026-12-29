@@ -104,10 +104,9 @@ export const BANNED_CREATURES = new Set([
 
 // Utilidades que NO pueden aparecer en un mazo procedural (por nombre)
 export const BANNED_UTILITIES = new Set([
-    "Brebaje Energético",
     "Carbonífero",
-    "Silúrico",
-    "Cráter de Chicxulub"
+    "Cráter de Chicxulub",
+    "Nube de Pólen"
 ]);
 
 const MAX_ATTEMPTS = 5000;

@@ -16,16 +16,23 @@ Kentriodon - Poco Común
 Megaloceros - Poco Común
 Terror Bird - Poco Común
 Kaprosuchus - Poco Común
+Heracles Parrot - Poco Común
+Haast Eagle - Poco Común
+Dolichoneura - Común
 Diadema - Común
 Godsilia - Común
 Oncorhynchus - Común
 
 Terrenos:
 Cretácico - Épica
+Jurásico - Épica
 Silúrico - Rara
+Nube de Pólen - Común
 
 Eventos:
 La Gran Mortandad - Rara
+Temporada de Caza - Rara
+Olfateo - Poco Común
 Migración - Común
 
 Consumibles:
@@ -39,6 +46,10 @@ Brebaje Energético - Rara
 Rotación de cartas
 -Fuera: Compsognathus, Megalodon, Diplodocus y Mosasaurus.
 -Vuelven: Gallimimus y Plesiosaurus.
+
+Combate
+-Ahora las cartas de las esquinas no podrán golpear a las de la esquina contraria bajo condiciones normales.
+-Ahora la carta de en medio cede el objetivo central y selecciona objetivo al final ya que puede golpear a todo el tablero.
 
 ===CAMBIOS DE BALANCE===
 Veneno
@@ -93,6 +104,9 @@ Protoceratops
 Ichthyosaurus
 -Habilidad: Al debilitarse aumenta +1 [Salud] y +1 [Ataque] a los aliados [Acuáticos] en el tablero > Al debilitarse aumenta +1 [Salud] y +1 [Ataque] a los [Reptiles] [Acuáticos] aliados en el tablero.
 
+Phiomia
+-Salud 5 > 4.
+
 Megapiranha
 -Hábitat Océano > Río.
 
@@ -131,6 +145,9 @@ Poción Grande
 Brebaje Purificador
 -Rareza Legendaria > Épica.
 -Costo 5 > 4.
+
+Rifle Largo
+-Inconsciencia aplicada 20 > 30.
 
 ===CORRECIÓN DE ERRORES===
 General

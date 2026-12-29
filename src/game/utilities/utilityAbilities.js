@@ -20,6 +20,11 @@ export const UTILITY_EFFECTS = {
     } }],
     18: [{ template: "redrawHand", params: { count: 5 } }],
 
+    21: [{ template: "searchDeck", params: { count: 2 } }],
+    22: [{ template: "gainStats", params: {
+            side: "allies", hasTemplate: "copyBoostOnEnter", stats: { attack: 3, health: 2 }
+    } }],
+
     //Aumentar salud en base a familia
     //{ template: "gainHealth", params: { amount: 3, filter: { family: "Mamífero" } } }
 };
@@ -45,6 +50,14 @@ export const TERRAIN_EFFECTS = {
     19: [
         { template: "boostOnce", params: { attack: 2, health: 2, condition: "isDinosaur" } },
         { template: "boostOnce", params: { attack: 2, health: 2, condition: "isBird" } }
+    ],
+    20: [
+        { template: "damageTakenFlat", params: { amount: 1, condition: "isAerial" } },
+        { template: "damageTakenFlat", params: { amount: 1, condition: "isInvertebrate" } }
+    ],
+    23: [
+        { template: "creatureStatusImmunity", params: { condition: "isDinosaur" } },
+        { template: "creatureStatusImmunity", params: { condition: "isReptile" } }
     ],
 
     //Ejemplo de como sería un terreno de aura en vez de permanente

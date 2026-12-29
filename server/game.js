@@ -22,6 +22,8 @@ const VALIDATORS = {
     sacrifice: a => isPlace(a.carrier) && isPlace(a.target),
     activate: a => isPlace(a.carrier),
     devour: a => a.handIndex === null || isIndex(a.handIndex, 12),
+    search: a => Array.isArray(a.indexes) && a.indexes.length <= 2 &&
+        a.indexes.every(i => Number.isInteger(i) && i >= 0 && i < 500),
     grind: a => ["wood", "stone", "hide"].includes(a.resource),
     move: a => isPlace(a.from) && isPlace(a.to),
     endTurn: () => true

@@ -2280,6 +2280,71 @@ function counterOnCombatStartTemplate() {
     };
 }
 
+// PASIVA (ID 108): al elegir objetivo prioriza las esquinas rivales (lo lee planAttacks).
+function cornerHunterTemplate() {
+    return { trigger: null, modifyCornerHunter: () => 1 };
+}
+
+// EVENTO (ID 109): al caer, coloca un Terreno fantasma. ctx.summonTerrain lo pone sendToGraveyard.
+// params: { terrain: "Nombre exacto en el CSV de utilidades" }
+function summonTerrainOnDeathTemplate() {
+    return {
+        trigger: "onDeath",
+
+        run({ creature, summonTerrain }, params) {
+
+            if (!summonTerrain) {
+                return null;
+            }
+
+            return summonTerrain(params.terrain).map(event =>
+                event.type === "terrain" ? { ...event, trigger: "onDeath", source: creature } : event
+            );
+        }
+    };
+}
+
+// EVENTO (ID 107): la primera aliada que cae mientras la portadora está en el tablero
+// le deja su habilidad (y su texto). Solo ocurre una vez; al caer la portadora, la recupera.
+function copyAbilityOnAllyDeathTemplate() {
+    return {
+        trigger: "onAllyDeath",
+
+        run({ owner, creature, fallen }, params) {
+
+            if (!fallen || creature.copyUsed || Number(creature.health) <= 0) {
+                return null;
+            }
+
+            creature.copyUsed = true;
+            creature.originalAbility ??= { abilityID: creature.abilityID, abilityText: creature.abilityText };
+
+            creature.abilityID = fallen.abilityID;
+            creature.abilityText = fallen.abilityText;
+            creature.productionTicks = 0;   // el contador era de la habilidad anterior
+
+            return {
+                type: "copyAbility",
+                trigger: "onAllyDeath",
+                playerId: owner.id,
+                creature,
+                from: fallen,
+                abilityText: creature.abilityText
+            };
+        }
+    };
+}
+
+// PASIVA (Terreno): reduce un monto fijo el daño que recibe la propia criatura si cumple
+// la condición. Cada entrada suma, así que varias condiciones se acumulan.
+// params: { amount, condition? }
+function damageTakenFlatTemplate() {
+    return {
+        trigger: null,
+        modifyDamageTakenFlat: (ctx, params) => carrierMet(params.condition, ctx) ? params.amount : 0
+    };
+}
+
 const TEMPLATES = {
     productionOnKill:   productionTemplate("onKill"),
     productionOnHit:    productionTemplate("onHit"),
@@ -2356,6 +2421,10 @@ const TEMPLATES = {
     summonInPlaceOnDeath:   summonInPlaceOnDeathTemplate(),
     ignoreDefenses:         ignoreDefensesTemplate(),
     counterOnCombatStart: counterOnCombatStartTemplate(),
+    cornerHunter:           cornerHunterTemplate(),
+    summonTerrainOnDeath:   summonTerrainOnDeathTemplate(),
+    copyAbilityOnAllyDeath: copyAbilityOnAllyDeathTemplate(),
+    damageTakenFlat:        damageTakenFlatTemplate(),
 };
 
 // ---------------------------------------------------------
@@ -2506,6 +2575,9 @@ const CREATURE_ABILITIES = {
   104: [{ template: "summonInPlaceOnDeath", params: { creature: "Kaprosuchus", condition: "terrainActive" } }],
   105: [{ template: "devourOnEnter", params: { stats: { attack: 2, health: 2 } } }],
   106: [{ template: "ignoreDefenses", params: {} }],
+  107: [{ template: "copyAbilityOnAllyDeath", params: {} }],
+  108: [{ template: "cornerHunter", params: {} }],
+  109: [{ template: "summonTerrainOnDeath", params: { terrain: "Nube de Pólen" } }],
 
   //Ejemplos de Status
   //  99: [{ template: "statusOnHit", params: { status: "burn", amount: 3 } }],   // "Aplica 3 Quemadura al objetivo"
@@ -2735,6 +2807,9 @@ export const getDamageTakenPercent = (creature, ctx) =>
 export const getAllyFlatReduction = (creature, ctx) =>
     sumPassiveHook(creature, "modifyAllyDamageFlat", ctx);
 
+export const getDamageTakenFlat = (creature, ctx) =>
+    sumPassiveHook(creature, "modifyDamageTakenFlat", ctx);
+
 export const getReflectDamage = (creature, ctx) =>
     sumPassiveHook(creature, "modifyReflectDamage", ctx);
 
@@ -2760,3 +2835,6 @@ export const getGrantedProduction = (creature, ctx) =>
 
 export const ignoresDefenses = (creature, ctx) =>
     sumPassiveHook(creature, "modifyIgnoreDefenses", ctx) > 0;
+
+export const huntsCorners = (creature, ctx) =>
+    sumPassiveHook(creature, "modifyCornerHunter", ctx) > 0;

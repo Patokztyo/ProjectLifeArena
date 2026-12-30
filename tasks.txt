@@ -1,15 +1,14 @@
 Pendientes
--Añadir visual para la cantidad de cartas perdidas.
 -Invertir orden de ataque cada ronda con una representación visual.
 -Daño sobrante fijo previo al aumento.
--Mantener la primer carta blanca gratis aunque se jueguen otras.
+-Agregar botón de rendirse.
 
 Roadmap
 -Jugar contra CPU.
 -Modo Rogue-Like.
 
 Conceptos
--Mecánica de llamar cartas de criaturas.
 -Multiplicador de recursos en base a la ronda y al recurso consumido.
 -Log de opciones por turno.
 -Buscar una forma de ganar más rápido en late game.
+-Mecánica de Sangrado (statusEffect).

@@ -1269,6 +1269,16 @@ export function placeTerrain(gameState, handIndex) {
         };
     }
 
+    // Un Terreno activo solo se reemplaza por uno de MAYOR Rareza (igual Rareza no basta).
+    const active = gameState.terrain ?? null;
+
+    if (active && Number(card.rarity) <= Number(active.card.rarity)) {
+        return {
+            success: false,
+            message: `${card.name} no puede reemplazar a ${active.card.name}: necesita ser de mayor Rareza.`
+        };
+    }
+
     player.gasoline = gasoline - cost;
     player.hand.splice(handIndex, 1);
 
@@ -1420,10 +1430,10 @@ export function placeFirstCreature(gameState, handIndex, zone, slotIndex = null)
         return { success: false, message: "No hay un jugador activo." };
     }
 
-    if (player.hasPlacedCreature) {
+    if (player.freeCommonUsed) {
         return {
             success: false,
-            message: "Primero arrastra la criatura al Espacio de Domesticación."
+            message: "Ya usaste tu criatura común gratis. Las demás deben pasar por el Espacio de Domesticación."
         };
     }
 
@@ -1459,6 +1469,7 @@ export function placeFirstCreature(gameState, handIndex, zone, slotIndex = null)
     const { slot: placedSlot, abilityEvents } = placeCreature(gameState, player, creature, zone, slotIndex);
 
     player.hasPlacedCreature = true;
+    player.freeCommonUsed = true;
 
     return {
         success: true,
@@ -2746,6 +2757,32 @@ function tickTerrain(gameState) {
     return { card, owner, expired, auraEvents };
 }
 
+// Cada cuántas rondas se entrega 1 de Combustible a ambos jugadores.
+export const GASOLINE_EVERY = 3;
+
+// Rondas que faltan para la siguiente entrega (contando la que está en curso).
+export function roundsUntilGasoline(gameState) {
+    return GASOLINE_EVERY - ((gameState?.roundNumber ?? 0) % GASOLINE_EVERY);
+}
+
+// Se llama al cerrar la ronda (con roundNumber ya incrementado). No pasa del límite.
+function grantRoundGasoline(gameState) {
+
+    if (gameState.roundNumber % GASOLINE_EVERY !== 0) {
+        return [];
+    }
+
+    return gameState.players.map(player => {
+
+        const current = player.gasoline ?? 0;
+        const added = Math.max(0, Math.min(1, GASOLINE_LIMIT - current));
+
+        player.gasoline = current + added;
+
+        return { playerId: player.id, amount: added };
+    });
+}
+
 // Resolver todo lo que ocurre cuando ambos jugadores terminan un turno:
 // primero la producción (y el desgaste de herramientas) y después el combate.
 function resolveRoundEnd(gameState) {
@@ -2784,20 +2821,24 @@ function resolveRoundEnd(gameState) {
 
     gameState.roundNumber++;
 
+    const gasoline = grantRoundGasoline(gameState);
+
     return {
         production,
         combatResult,
         roundEndResult,
         penalties,
-        terrain
+        terrain,
+        gasoline
     };
 }
 
 // Regla de desventaja:
-//  - 3 o más cartas perdidas en una ronda: -2 de vida (a cada jugador por separado).
+//  - 3 o más cartas perdidas en una ronda: -3 de vida (a cada jugador por separado).
 //  - Cada 5 cartas en el Cementerio durante la partida: -1 de vida.
 const ROUND_LOSS_LIMIT = 3;
-const ROUND_LOSS_DAMAGE = 2;
+const ROUND_LOSS_DAMAGE = 3;   // daño al llegar al límite
+const ROUND_LOSS_EXTRA = 1;    // daño extra por cada carta perdida por encima del límite
 const TOTAL_LOSS_STEP = 5;
 
 function resolveCardLossPenalty(gameState, losses) {
@@ -2810,9 +2851,11 @@ function resolveCardLossPenalty(gameState, losses) {
 
         if (lost >= ROUND_LOSS_LIMIT) {
 
-            player.health -= ROUND_LOSS_DAMAGE;
+            const damage = ROUND_LOSS_DAMAGE + (lost - ROUND_LOSS_LIMIT) * ROUND_LOSS_EXTRA;
 
-            penalties.push({ playerId: player.id, reason: "round", lost, damage: ROUND_LOSS_DAMAGE });
+            player.health -= damage;
+
+            penalties.push({ playerId: player.id, reason: "round", lost, damage });
         }
 
         // Hitos de 5 cartas perdidas en toda la partida (no se cobran dos veces).
@@ -2834,6 +2877,14 @@ function resolveCardLossPenalty(gameState, losses) {
     });
 
     return penalties;
+}
+
+// Cartas que le faltan a un jugador para el siguiente daño por Cementerio (cada TOTAL_LOSS_STEP).
+// 0 = ya alcanzó el hito y se cobra al cerrar la ronda.
+// graveyardCount: permite mostrar el valor a mitad de una animación.
+export function cardsUntilLossDamage(player, graveyardCount = player.graveyard.length) {
+    const next = ((player.lossMilestones ?? 0) + 1) * TOTAL_LOSS_STEP;
+    return Math.max(0, next - graveyardCount);
 }
 
 export function endPlayerTurn(gameState) {

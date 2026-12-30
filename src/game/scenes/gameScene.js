@@ -5,9 +5,9 @@ import {
     placeTamedCreature, placeFirstCreature, calculatePlayerDamage, getCreatureProduction,
     effectiveAttack, effectiveHealth, checkSacrificeAlly, sacrificeAlly,
     checkActiveAbility, activeTemplateOf, calculateProduction,
-    GRINDER_AMOUNT, GRINDER_HEALTH_COST
+    GRINDER_AMOUNT, GRINDER_HEALTH_COST, roundsUntilGasoline, cardsUntilLossDamage
 } from "../setupGame.js";
-import { hasAbilityTemplate, canBeDevoured, boostCreature } from "../abilities.js";
+import { hasAbilityTemplate, canBeDevoured, boostCreature, isAbilityExhausted } from "../abilities.js";
 import { utilityNeedsTarget } from "../utilities/utilityLogic.js";
 import { getDietFoodText, getFeedingCost, getToolAmmo } from "../taming.js";
 import { applyAction, stateChecksum, stateSummary, locateCreature } from "../actions.js";
@@ -157,11 +157,14 @@ export class GameScene extends Phaser.Scene {
         this.load.image("Botón Cerrar", "/assets/misc/CloseButton.png");
         this.load.image("Fabricación", "/assets/misc/Crafting.png");
         this.load.image("Reverso Carta", "/assets/misc/ReverseCard.png");
+        this.load.image("Denegado", "/assets/misc/Denied.png");
+        this.load.image("Calavera", "/assets/misc/Death.png");
         this.load.image("Picadora", "/assets/misc/Grinder.png");
         this.load.image("Aturdimiento", "/assets/statusEffects/Aturdimiento.png");
         this.load.image("Congelación", "/assets/statusEffects/Congelación.png");
         this.load.image("Quemadura", "/assets/statusEffects/Quemadura.png");
         this.load.image("Veneno", "/assets/statusEffects/Veneno.png");
+        this.load.image("Sangrado", "/assets/statusEffects/Sangrado.png");
     }
 
     async create() {
@@ -853,6 +856,14 @@ export class GameScene extends Phaser.Scene {
             4: 0xFFE200  // Legendario: naranja
         }
 
+        const rarityFrameStrokeColors = {
+            0: "#ffffff", // Común: blanco
+            1: "#60F048", // Poco común: verde
+            2: "#3BA1FF", // Raro: azul
+            3: "#a335ee", // Épico: morado
+            4: "#FFE200"  // Legendario: naranja
+        }
+
         const rarityBackgroundColors = {
             0: 0xA3A3A3, // Común: blanco
             1: 0x5DCF48, // Poco común: verde
@@ -862,6 +873,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         const rarityFrameColor = rarityFrameColors[creature.rarity] ?? 0x78839c;
+        const rarityFrameStrokeColor = rarityFrameStrokeColors[creature.rarity] ?? "78839c";
         const rarityBackgroundColor = rarityBackgroundColors[creature.rarity] ?? 0x252a38;
 
         // Marco de la carta.
@@ -879,7 +891,9 @@ export class GameScene extends Phaser.Scene {
                 fontSize: "22px",
                 color: "#ffffff",
                 fontStyle: "bold",
-                align: "center"
+                align: "center",
+                // stroke: "#000000",
+                // strokeThickness: 1.5,
             }
         ).setOrigin(0.5);
 
@@ -893,6 +907,8 @@ export class GameScene extends Phaser.Scene {
                 color: "#ffffff",
                 fontStyle: "bold",
                 align: "center",
+                // stroke: "#000000",
+                // strokeThickness: 1,
                 wordWrap: { width: width - 16 }
             }
         ).setOrigin(0.5);
@@ -1146,6 +1162,10 @@ export class GameScene extends Phaser.Scene {
         card.healthText = healthText;
         card.abilityLabel = abilityText;
 
+        if (isAbilityExhausted(creature)) {
+            this.addAbilityDeniedIcon(card);
+        }
+
         if (creature.devoured) {
             // Bordes de la carta devorada asomando por detrás (abajo a la derecha).
             const edge = this.add.rectangle(x + 16, y + 16, width, height, 0x1e293b)
@@ -1154,6 +1174,25 @@ export class GameScene extends Phaser.Scene {
         }
 
         return card;
+    }
+
+    // Marca una habilidad ya consumida: ícono encima y texto atenuado.
+    addAbilityDeniedIcon(card) {
+
+        const label = card?.abilityLabel;
+
+        if (!label?.active || card.abilityDenied) {
+            return;
+        }
+
+        label.setAlpha(0.45);
+
+        const icon = this.add.image(label.x, label.y, "Denegado")
+            .setDisplaySize(56, 56)
+            .setAlpha(0.9);
+
+        card.add(icon);
+        card.abilityDenied = icon;
     }
 
     drawItemCard(item, x, y) {
@@ -1205,6 +1244,8 @@ export class GameScene extends Phaser.Scene {
                 color: "#ffffff",
                 fontStyle: "bold",
                 align: "center",
+                // stroke: "#000000",
+                // strokeThickness: 1.5,
                 wordWrap: { width: width - 16 }
             }
         ).setOrigin(0.5);
@@ -1225,6 +1266,8 @@ export class GameScene extends Phaser.Scene {
                 color: "#ffffff",
                 fontStyle: "bold",
                 align: "center",
+                // stroke: "#000000",
+                // strokeThickness: 1,
                 wordWrap: { width: width - 16 }
             }
         ).setOrigin(0.5);
@@ -1476,7 +1519,9 @@ export class GameScene extends Phaser.Scene {
             fontSize: "20px",
             color: "#ffffff",
             fontStyle: "bold",
-            align: "center"
+            align: "center",
+            // stroke: "#000000",
+            // strokeThickness: 1.5,
         }).setOrigin(0.5);
 
         this.fitText?.(nameText, width - 16);
@@ -1485,7 +1530,9 @@ export class GameScene extends Phaser.Scene {
             fontSize: "12px",
             color: "#ffffff",
             fontStyle: "bold",
-            align: "center"
+            align: "center",
+            // stroke: "#000000",
+            // strokeThickness: 1,
         }).setOrigin(0.5);
 
         // ---------------- Ilustración ----------------
@@ -1857,7 +1904,16 @@ export class GameScene extends Phaser.Scene {
 
         for (const player of [this.player1, this.player2]) {
             player.graveyardLabel?.setText(`CEMENTERIO\n${player.graveyard.length}`);
+            this.refreshLossCounter(player);
         }
+    }
+
+    // Contador de la calavera: cartas que faltan para el siguiente daño por Cementerio.
+    refreshLossCounter(player, graveyardCount = player.graveyard.length) {
+
+        const text = player === this.player1 ? this.player1CardLoses : this.player2CardLoses;
+
+        text?.setText(cardsUntilLossDamage(player, graveyardCount));
     }
 
     // Criaturas en proceso de domesticación: dentro del Espacio de Domesticación,
@@ -2094,7 +2150,7 @@ export class GameScene extends Phaser.Scene {
         const height = 180;
 
         const x = isOpponent ? 35 : 1565;
-        const bottomY = isOpponent ? 220 : 840;   // el rival sube para no tapar su cementerio
+        const bottomY = isOpponent ? 210 : 840;   // el rival sube para no tapar su cementerio
         const topY = bottomY - height;
 
         const container = this.add.container(0, 0);
@@ -2135,7 +2191,14 @@ export class GameScene extends Phaser.Scene {
 
         const icon = this.add.image(x, bottomY + 22, "Combustible").setDisplaySize(30, 30);
 
-        container.add([graphics, valueText, icon]);
+        // Rondas que faltan para la siguiente entrega de Combustible (cada 3).
+        const timer = this.add.text(
+            x, bottomY + 46,
+            `↻ ${roundsUntilGasoline(this.gameState)}`,
+            { fontSize: "13px", color: "#ffb15c", fontStyle: "bold" }
+        ).setOrigin(0.5);
+
+        container.add([graphics, valueText, icon, timer]);
 
         return container;
     }
@@ -2370,104 +2433,193 @@ export class GameScene extends Phaser.Scene {
 
         const player = this.gameState?.currentPlayer;
 
-        if (!player?.pendingDevour || this.devourPrompt || this.gameOver || !this.canActNow()) {
+        if (!player?.pendingDevour || this.devourMode || this.gameOver || !this.canActNow()) {
             return;
         }
 
         this.openDevourPrompt();
     }
 
+    // Devorar: se elige directamente en la mano y el resto del tablero se oscurece.
     openDevourPrompt() {
 
-        const player = this.gameState.currentPlayer;
-        const pending = player.pendingDevour;
+        this.clearHandSelection();
 
-        const options = player.hand
-            .map((card, index) => ({ card, index }))
-            .filter(option => canBeDevoured(option.card));
+        this.devourMode = { selected: null, shade: null, ui: null, refreshButton: null };
 
-        const layer = this.add.container(0, 0).setDepth(3100);
-        this.devourPrompt = layer;
+        this.drawHand();          // aplica el estilo a las cartas de la mano
+        this.drawDevourModeUi();
+    }
 
-        layer.add(this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.82).setInteractive());
+    // Oscurecimiento, texto y botón. Se vuelve a dibujar tras buildBoard (clearBoard destruye todo).
+    drawDevourModeUi() {
+
+        const mode = this.devourMode;
+        const pending = this.gameState?.currentPlayer?.pendingDevour;
+
+        if (!mode || !pending) {
+            return;
+        }
+
+        mode.shade?.destroy();
+        mode.ui?.destroy();
+
+        // Por debajo de la mano (depth 10) y por encima del resto del tablero; bloquea sus clics.
+        mode.shade = this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.68)
+            .setDepth(9)
+            .setInteractive();
 
         const gain = ["attack", "health"]
             .filter(key => pending.stats?.[key])
             .map(key => `+${pending.stats[key]} ${key === "attack" ? "Ataque" : "Salud"}`)
             .join(" y ");
 
-        layer.add(this.add.text(800, 80, `${pending.carrier.name}: ¿devorar una criatura de tu mano?`, {
-            fontSize: "30px", color: "#facc15", fontStyle: "bold"
-        }).setOrigin(0.5));
+        const ui = this.add.container(0, 0).setDepth(12);
+        mode.ui = ui;
 
-        layer.add(this.add.text(800, 125, `Gana ${gain}. La carta devorada tomará su lugar cuando caiga.`, {
-            fontSize: "18px", color: "#e2e8f0"
-        }).setOrigin(0.5));
+        const hint = this.add.text(800, 395, `${pending.carrier.name}: elige una criatura de tu mano para devorar`, {
+            fontSize: "26px", color: "#facc15", fontStyle: "bold", stroke: "#000000", strokeThickness: 5
+        }).setOrigin(0.5);
 
-        let selected = null;
-        const marks = [];
+        const detail = this.add.text(800, 430, `Gana ${gain}. La carta devorada tomará su lugar cuando caiga.`, {
+            fontSize: "16px", color: "#e2e8f0", stroke: "#000000", strokeThickness: 4
+        }).setOrigin(0.5);
 
-        const spacing = Math.min(150, 1400 / Math.max(1, options.length));
-        const startX = 800 - ((options.length - 1) * spacing) / 2;
+        const button = this.add.rectangle(800, 495, 240, 50, 0x475569)
+            .setStrokeStyle(2, 0xffffff)
+            .setInteractive({ useHandCursor: true });
 
-        const confirm = this.add.rectangle(680, 780, 220, 56, 0x16a34a).setAlpha(0.35);
-        const confirmText = this.add.text(680, 780, "DEVORAR", { fontSize: "22px", color: "#ffffff", fontStyle: "bold" }).setOrigin(0.5);
-        const skip = this.add.rectangle(920, 780, 220, 56, 0x475569).setInteractive({ useHandCursor: true });
-        const skipText = this.add.text(920, 780, "OMITIR", { fontSize: "22px", color: "#ffffff", fontStyle: "bold" }).setOrigin(0.5);
+        const label = this.add.text(800, 495, "", {
+            fontSize: "22px", color: "#ffffff", fontStyle: "bold"
+        }).setOrigin(0.5);
 
-        layer.add([confirm, confirmText, skip, skipText]);
+        ui.add([hint, detail, button, label]);
 
-        const finish = handIndex => {
-
-            layer.destroy();
-            this.devourPrompt = null;
-
-            const result = this.act({ type: "devour", handIndex });
-
-            this.drawHand();
-            this.refreshBoardZones();
-            this.refreshResourcesPanels();
-
-            if (result?.abilityEvents?.length) {
-                this.showStatEvents(result.abilityEvents);
-            }
+        mode.refreshButton = () => {
+            const picked = mode.selected !== null;
+            label.setText(picked ? "DEVORAR" : "OMITIR");
+            button.setFillStyle(picked ? 0x16a34a : 0x475569);
         };
 
-        options.forEach((option, i) => {
+        mode.refreshButton();
 
-            const x = startX + i * spacing;
-            const cardObject = this.drawCreatureCard(option.card, 0, 0).setPosition(x, 430).setScale(0.6);
+        button.on("pointerdown", () => this.finishDevour());
+    }
 
-            const mark = this.add.rectangle(x, 430, 215 * 0.6 + 10, 300 * 0.6 + 10)
-                .setStrokeStyle(5, 0xfacc15).setVisible(false);
+    // Marcos de la mano: verde = se puede devorar, dorado = elegida, oscura = no se puede.
+    applyDevourHandStyles() {
 
-            const hit = this.add.rectangle(x, 430, 215 * 0.6, 300 * 0.6, 0xffffff, 0.001)
-                .setInteractive({ useHandCursor: true });
+        const mode = this.devourMode;
 
-            hit.on("pointerdown", pointer => {
+        if (!mode || !this.handContainer) {
+            return;
+        }
 
-                // Clic derecho: inspeccionar la carta.
-                if (pointer.rightButtonDown()) {
-                    this.showCardPreview(option.card, "creature");
-                    this.cardPreview?.setDepth(3200);
-                    return;
-                }
+        for (const card of this.handContainer.list) {
 
-                selected = option.index;
-                marks.forEach(m => m.setVisible(false));
-                mark.setVisible(true);
-                confirm.setAlpha(1).setInteractive({ useHandCursor: true });
-            });
+            card.devourFrame?.destroy();
+            card.devourShade?.destroy();
+            card.devourFrame = null;
+            card.devourShade = null;
 
-            marks.push(mark);
-            layer.add([cardObject, mark, hit]);
+            if (!canBeDevoured(card.creature)) {
+                card.devourShade = this.add.rectangle(0, 0, 215, 300, 0x000000, 0.6);
+                card.add(card.devourShade);
+                continue;
+            }
+
+            const selected = card.handIndex === mode.selected;
+
+            card.devourFrame = this.add.rectangle(0, 0, 223, 308)
+                .setStrokeStyle(selected ? 8 : 4, selected ? 0xfacc15 : 0x7CFC90);
+            card.add(card.devourFrame);
+
+            // Si la mano se redibujó, la elegida vuelve a quedar levantada.
+            if (selected && this.selectedHandCard !== card) {
+                this.selectedHandCard = card;
+                this.raiseHandCard(card);
+            }
+        }
+    }
+
+    makeDevourCardInteractive(card) {
+
+        const devourable = canBeDevoured(card.creature);
+
+        card.setSize(215, 300);
+        card.setInteractive({ useHandCursor: devourable });
+
+        card.on("pointerover", () => this.raiseHandCard(card));
+        card.on("pointerout", () => this.resetHandCard(card));   // la elegida se queda levantada
+
+        card.on("pointerdown", pointer => {
+
+            if (pointer.rightButtonDown()) {
+                this.showCardPreview(card.creature, "creature");
+                return;
+            }
+
+            if (!devourable) {
+                this.showFloatingMessage("Esa carta no se puede devorar.", "#ff7777");
+                return;
+            }
+
+            this.selectDevourCard(card);
         });
+    }
 
-        confirm.on("pointerdown", () => {
-            if (selected !== null) finish(selected);
-        });
+    selectDevourCard(card) {
 
-        skip.on("pointerdown", () => finish(null));
+        const mode = this.devourMode;
+
+        if (!mode) {
+            return;
+        }
+
+        const previous = this.selectedHandCard;
+
+        if (previous === card) {
+            this.selectedHandCard = null;
+            mode.selected = null;
+            this.resetHandCard(card);
+        } else {
+            this.selectedHandCard = card;
+            mode.selected = card.handIndex;
+            this.raiseHandCard(card);
+
+            if (previous) {
+                this.resetHandCard(previous);
+            }
+        }
+
+        this.applyDevourHandStyles();
+        mode.refreshButton?.();
+    }
+
+    finishDevour() {
+
+        const mode = this.devourMode;
+
+        if (!mode) {
+            return;
+        }
+
+        const handIndex = mode.selected;   // null = omitir
+
+        mode.shade?.destroy();
+        mode.ui?.destroy();
+        this.devourMode = null;
+        this.selectedHandCard = null;
+
+        const result = this.act({ type: "devour", handIndex });
+
+        this.drawHand();
+        this.refreshBoardZones();
+        this.refreshResourcesPanels();
+
+        if (result?.abilityEvents?.length) {
+            this.showStatEvents(result.abilityEvents);
+        }
     }
 
     checkPendingSearch() {
@@ -2487,133 +2639,33 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
-    // Evento ID 21: elegir hasta N cartas del Mazo.
+    // Evento ID 21: elegir hasta N cartas del Mazo con el visor del Mazo en modo selección.
     openSearchPrompt() {
 
         const player = this.gameState.currentPlayer;
         const pending = player.pendingSearch;
 
-        // Orden de la lista: criaturas primero, por Rareza y nombre (no revela el orden del Mazo).
-        const options = player.deck
-            .map((card, index) => ({ card, index }))
-            .sort((a, b) =>
-                Number(Boolean(a.card.isUtility)) - Number(Boolean(b.card.isUtility)) ||
-                Number(a.card.rarity) - Number(b.card.rarity) ||
-                String(a.card.name).localeCompare(String(b.card.name))
-            );
+        this.searchPrompt = true;
 
-        const layer = this.add.container(0, 0).setDepth(3100);
-        this.searchPrompt = layer;
+        this.showDeckPopup(player, this.getPlayerName(player), "deck", {
+            count: pending.count,
+            title: `Busca hasta ${pending.count} cartas`,
+            onConfirm: async indexes => {
 
-        layer.add(this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.88).setInteractive());
+                this.searchPrompt = null;
 
-        layer.add(this.add.text(800, 40, `Busca hasta ${pending.count} cartas en tu Mazo`, {
-            fontSize: "30px", color: "#facc15", fontStyle: "bold"
-        }).setOrigin(0.5));
+                const result = this.act({ type: "search", indexes });
 
-        layer.add(this.add.text(800, 78, "Clic para elegir · clic derecho para inspeccionar. Después se rebaraja el Mazo.", {
-            fontSize: "16px", color: "#e2e8f0"
-        }).setOrigin(0.5));
-
-        const counterText = this.add.text(800, 108, "", { fontSize: "18px", color: "#ffffff" }).setOrigin(0.5);
-        layer.add(counterText);
-
-        // Cuadrícula: se reduce la escala hasta que todas quepan.
-        let scale = 0.42;
-        let cols = 1;
-        let rows = 1;
-
-        const fit = () => {
-            cols = Math.max(1, Math.floor(1500 / (215 * scale + 10)));
-            rows = Math.ceil(options.length / cols);
-        };
-
-        fit();
-
-        while (rows * (300 * scale + 10) > 560 && scale > 0.2) {
-            scale -= 0.02;
-            fit();
-        }
-
-        const cellW = 215 * scale + 10;
-        const cellH = 300 * scale + 10;
-        const gridTop = 130 + (560 - rows * cellH) / 2 + cellH / 2;
-
-        const selected = [];   // posiciones del Mazo, en el orden elegido
-        const marks = new Map();
-
-        const confirm = this.add.rectangle(800, 800, 300, 56, 0x16a34a).setInteractive({ useHandCursor: true });
-        const confirmText = this.add.text(800, 800, "", {
-            fontSize: "22px", color: "#ffffff", fontStyle: "bold"
-        }).setOrigin(0.5);
-
-        layer.add([confirm, confirmText]);
-
-        const refresh = () => {
-            counterText.setText(`Seleccionadas: ${selected.length}/${pending.count}`);
-            confirmText.setText(selected.length > 0 ? "AÑADIR A LA MANO" : "NO TOMAR NINGUNA");
-            marks.forEach((mark, index) => mark.setVisible(selected.includes(index)));
-        };
-
-        options.forEach((option, i) => {
-
-            const row = Math.floor(i / cols);
-            const inRow = Math.min(cols, options.length - row * cols);
-            const x = 800 + ((i % cols) - (inRow - 1) / 2) * cellW;
-            const y = gridTop + row * cellH;
-
-            const cardObject = this.drawAnyCard(option.card, 0, 0).setPosition(x, y).setScale(scale);
-
-            const mark = this.add.rectangle(x, y, 215 * scale + 6, 300 * scale + 6)
-                .setStrokeStyle(4, 0xfacc15).setVisible(false);
-
-            const hit = this.add.rectangle(x, y, 215 * scale, 300 * scale, 0xffffff, 0.001)
-                .setInteractive({ useHandCursor: true });
-
-            hit.on("pointerdown", pointer => {
-
-                if (pointer.rightButtonDown()) {
-                    this.showCardPreview(option.card, "creature");
-                    this.cardPreview?.setDepth(3200);
+                if (!result?.success) {
+                    this.showFloatingMessage(result?.message ?? "No se pudo buscar.", "#ff7777");
                     return;
                 }
 
-                const at = selected.indexOf(option.index);
-
-                if (at !== -1) {
-                    selected.splice(at, 1);
-                } else if (selected.length < pending.count) {
-                    selected.push(option.index);
-                } else {
-                    this.showFloatingMessage(`Máximo ${pending.count} cartas.`, "#ff7777");
-                    return;
-                }
-
-                refresh();
-            });
-
-            marks.set(option.index, mark);
-            layer.add([cardObject, mark, hit]);
-        });
-
-        confirm.on("pointerdown", async () => {
-
-            layer.destroy();
-            this.searchPrompt = null;
-
-            const result = this.act({ type: "search", indexes: [...selected] });
-
-            if (!result?.success) {
-                this.showFloatingMessage(result?.message ?? "No se pudo buscar.", "#ff7777");
-                return;
+                this.drawHand();
+                this.refreshDeckLabels();
+                await this.playDrawAnimation();
             }
-
-            this.drawHand();
-            this.refreshDeckLabels();
-            await this.playDrawAnimation();
         });
-
-        refresh();
     }
 
     // Cartas que el rival tomó de su Mazo (solo en online).
@@ -3296,17 +3348,19 @@ export class GameScene extends Phaser.Scene {
         const playerName = this.getPlayerName(this.player2);
 
         // Identificación del rival.
-        this.add.text(1470, 15, playerName.toUpperCase(), {
+        this.add.text(1400, 15, playerName.toUpperCase(), {
             fontSize: "18px",
             color: "#ffffff",
             fontStyle: "bold"
         }).setOrigin(1, 0);
-        this.add.image(1487, 24, "Salud").setDisplaySize(30, 30);
-        this.player2HealthText = this.add.text(1505, 17, Math.max(0, this.player2.health));
-        this.add.image(1547, 24, "Ataque").setDisplaySize(26, 26);
+        this.add.image(1422, 24, "Salud").setDisplaySize(30, 30);
+        this.player2HealthText = this.add.text(1440, 17, Math.max(0, this.player2.health));
+        this.add.image(1482, 24, "Ataque").setDisplaySize(26, 26);
         this.player2DamageText = this.add.text(
-            1565, 17, calculatePlayerDamage(this.player2)
+            1500, 17, calculatePlayerDamage(this.player2)
         );
+        this.add.image(1542, 24, "Calavera").setDisplaySize(28, 28);
+        this.player2CardLoses = this.add.text(1560, 17, cardsUntilLossDamage(this.player2));
 
         this.drawResourcesPanel(
             this.player2, 1455, 150, playerName
@@ -3450,6 +3504,8 @@ export class GameScene extends Phaser.Scene {
         this.player1DamageText = this.add.text(
             statsX + 78, 877, calculatePlayerDamage(this.player1)
         );
+        this.add.image(statsX + 120, 884, "Calavera").setDisplaySize(28, 28);
+        this.player1CardLoses = this.add.text(statsX + 138, 877, cardsUntilLossDamage(this.player1));
 
         // Mazo y cementerio.
         this.drawDeckPanel(this.player1, 80, 570, playerName);
@@ -3596,6 +3652,8 @@ export class GameScene extends Phaser.Scene {
 
             this.handContainer.add(card);
         });
+
+        this.applyDevourHandStyles();
     }
 
     drawCardStack(player, x, y, width, height, containerName) {
@@ -3676,6 +3734,12 @@ export class GameScene extends Phaser.Scene {
 
     makeHandCardInteractive(card, canPlay) {
 
+        // Devorando: la mano solo sirve para elegir qué devorar.
+        if (this.devourMode) {
+            this.makeDevourCardInteractive(card);
+            return;
+        }
+
         // Área de clic del tamaño completo de la carta.
         card.setSize(215, 300);
         card.setInteractive({
@@ -3688,10 +3752,14 @@ export class GameScene extends Phaser.Scene {
             if (this.draggedCard) {
                 return;
             }
+            this.hoveredHandCard = card;
             this.raiseHandCard(card);
         });
 
         card.on("pointerout", () => {
+            if (this.hoveredHandCard === card) {
+                this.hoveredHandCard = null;
+            }
             if (this.draggedCard === card) {
                 return;
             }
@@ -3771,6 +3839,39 @@ export class GameScene extends Phaser.Scene {
                 this.resetHandCard(card);
             }
         });
+    }
+
+    // El aviso de carta gratis y los botones de refabricar van sobre la mano, pero una carta
+    // levantada (con el ratón encima, seleccionada o arrastrada) pasa por encima de ellos.
+    syncHandOverlays() {
+
+        const overlays = [this.recraftButton, this.freeCardReminder].filter(item => item?.active);
+
+        if (overlays.length === 0) {
+            return;
+        }
+
+        // Cartas que están "arriba": la arrastrada, la seleccionada y la que tiene el ratón.
+        const raised = [this.draggedCard, this.selectedHandCard, this.hoveredHandCard]
+            .filter(card => card?.active);
+
+        for (const overlay of overlays) {
+
+            const area = overlay.getBounds();
+
+            // Al levantarse, la carta crece y sube; se amplía su área para anticiparlo.
+            const covered = raised.some(card => {
+                const rect = Phaser.Geom.Rectangle.Inflate(card.getBounds(), 20, 40);
+                return Phaser.Geom.Rectangle.Overlaps(rect, area);
+            });
+
+            // Un arrastre siempre queda por encima de todo.
+            overlay.setDepth(covered || this.draggedCard ? 9 : 11);
+        }
+    }
+
+    update() {
+        this.syncHandOverlays();
     }
 
     raiseHandCard(card) {
@@ -3886,6 +3987,7 @@ export class GameScene extends Phaser.Scene {
         this.drawDesyncWarning();
         this.drawPauseScreen();
         this.drawWaitingTurnNotice();
+        this.applyDevourHandStyles();
     }
 
     // Eliminar todos los elementos visuales para volver a dibujarlos.
@@ -4185,7 +4287,7 @@ export class GameScene extends Phaser.Scene {
         // colocado ninguna, una criatura común directamente de la mano.
         const canPlace = card.source === "taming"
             ? card.creature?.isTamed
-            : !this.player1.hasPlacedCreature && card.creature?.rarity === 0 && !card.creature.isUtility;
+            : !this.player1.freeCommonUsed && card.creature?.rarity === 0 && !card.creature.isUtility;
 
         if (!canPlace) {
             return false;
@@ -4551,6 +4653,7 @@ export class GameScene extends Phaser.Scene {
 
         const container = this.add.container(0, 0);
         this.recraftButton = container;
+        container.setDepth(11);
 
         const player = this.player1;
 
@@ -4616,15 +4719,15 @@ export class GameScene extends Phaser.Scene {
 
         const available =
             this.isMyTurn() &&
-            !player.hasPlacedCreature &&
+            !player.freeCommonUsed &&
             player.hand.some(creature => creature.rarity === 0 && !creature.isUtility);
 
         if (!available) {
             return;
         }
 
-        const x = 1180;
-        const y = 770;
+        const x = 1182;
+        const y = 805;
 
         const background = this.add.rectangle(
             x, y, 220, 72, 0x252a38
@@ -4653,6 +4756,7 @@ export class GameScene extends Phaser.Scene {
 
         const reminder = this.add.container(0, 0, [background, title, hint]);
         this.freeCardReminder = reminder;
+        reminder.setDepth(11);
 
         // Pulso suave para que llame la atención sin molestar.
         this.tweens.add({
@@ -4893,6 +4997,16 @@ export class GameScene extends Phaser.Scene {
             if (gameOver) {
                 this.showVictoryScreen(winner);
                 return;
+            }
+
+            // Entrega de Combustible de esta ronda (cada 3 rondas).
+            const fuel = (roundResult?.gasoline ?? []).filter(entry => entry.amount > 0);
+
+            if (fuel.length === 2) {
+                this.showFloatingMessage("+1 Combustible para ambos jugadores", "#ffb15c");
+            } else if (fuel.length === 1) {
+                const receiver = this.gameState.players.find(player => player.id === fuel[0].playerId);
+                this.showFloatingMessage(`+1 Combustible para ${this.getPlayerName(receiver)}`, "#ffb15c");
             }
 
             if (this.online) {
@@ -6009,6 +6123,7 @@ export class GameScene extends Phaser.Scene {
         const count = (graveyardCount.get(owner) ?? 0) + 1;
         graveyardCount.set(owner, count);
         owner?.graveyardLabel?.setText(`CEMENTERIO\n${count}`);
+        if (owner) this.refreshLossCounter(owner, count);
 
         await this.tweenAsync({ targets: back, alpha: 0, duration: 200 });
         back.destroy();
@@ -7079,6 +7194,9 @@ export class GameScene extends Phaser.Scene {
             this.tweens.add({ targets: card.healthText, scale: 1.5, duration: 150, yoyo: true });
         }
 
+        // La habilidad se consumió: muestra el ícono ya, sin esperar al redibujado.
+        this.addAbilityDeniedIcon(card);
+
         const text = this.add.text(base.x, base.y - 52, "¡RESISTE!", {
             fontSize: "16px",
             color: "#facc15",
@@ -7340,6 +7458,11 @@ export class GameScene extends Phaser.Scene {
             player.battlefield.includes(creature) ||
             player.productionZone.includes(creature);
 
+        if (this.sacrificeMode?.kind === "utility") {
+            this.confirmUtilityTarget(this.sacrificeMode.handIndex, creature);
+            return;
+        }
+
         // Ya se está eligiendo a quién enviar.
         if (this.sacrificeMode) {
 
@@ -7354,11 +7477,6 @@ export class GameScene extends Phaser.Scene {
             }
 
             this.confirmSacrifice(this.sacrificeMode.carrier, creature);
-            return;
-        }
-
-        if (this.sacrificeMode?.kind === "utility") {
-            this.confirmUtilityTarget(this.sacrificeMode.handIndex, creature);
             return;
         }
 
@@ -7858,6 +7976,7 @@ export class GameScene extends Phaser.Scene {
             const graveyardCount = new Map(snapshot.graveyard);
             graveyardCount.set(owner, (graveyardCount.get(owner) ?? 0) + 1);
             owner.graveyardLabel?.setText(`CEMENTERIO\n${graveyardCount.get(owner)}`);
+            this.refreshLossCounter(owner, graveyardCount.get(owner));
 
             // 4. Efectos sobre el tablero.
             await this.playUtilityEffects(result, snapshot, graveyardCount);
@@ -8352,6 +8471,7 @@ export class GameScene extends Phaser.Scene {
         for (const player of [this.player1, this.player2]) {
             player.deckLabel?.setText(`MAZO\n${player.deck.length}`);
             player.graveyardLabel?.setText(`CEMENTERIO\n${player.graveyard.length}`);
+            this.refreshLossCounter(player);
         }
 
         // Vida de los jugadores.
@@ -8472,10 +8592,15 @@ export class GameScene extends Phaser.Scene {
         );
     }
 
-    showDeckPopup(player, playerName, collectionName = "deck") {
+    showDeckPopup(player, playerName, collectionName = "deck", selection = null) {
 
         // El mazo del rival nunca se muestra.
         if (collectionName === "deck" && player !== this.player1) {
+            return;
+        }
+
+        // Con una selección en curso no se abren otras ventanas de Mazo/Cementerio.
+        if (this.searchPrompt && !selection) {
             return;
         }
 
@@ -8530,13 +8655,20 @@ export class GameScene extends Phaser.Scene {
         // Agrupar las cartas repetidas por nombre.
         const groupedDeck = new Map();
 
-        cards.forEach(creature => {
-            if (groupedDeck.has(creature.name)) {
-                groupedDeck.get(creature.name).count++;
+        cards.forEach((creature, deckIndex) => {
+
+            // Modo selección: cada carta va sola. Visor normal: se agrupan las copias por nombre.
+            const key = selection ? deckIndex : creature.name;
+
+            if (groupedDeck.has(key)) {
+                const group = groupedDeck.get(key);
+                group.count++;
+                group.indexes.push(deckIndex);
             } else {
-                groupedDeck.set(creature.name, {
+                groupedDeck.set(key, {
                     creature: creature,
-                    count: 1
+                    count: 1,
+                    indexes: [deckIndex]
                 });
             }
         });
@@ -8576,6 +8708,11 @@ export class GameScene extends Phaser.Scene {
             return sortedCards;
         };
 
+        // Selección (evento ID 21): posiciones del Mazo, en el orden elegido.
+        const picked = [];
+        const pickedCount = entry => entry.indexes.filter(i => picked.includes(i)).length;
+        let refreshSelectionUi = () => {};
+
         // Posición de cada carta dibujada (para saber sobre cuál se hizo clic derecho).
         const cardRects = [];
 
@@ -8597,7 +8734,7 @@ export class GameScene extends Phaser.Scene {
                 const x = startX + column * (cardWidth + horizontalGap);
                 const y = startY + row * (cardHeight + verticalGap);
 
-                cardRects.push({ creature, x, y });
+                cardRects.push({ creature, entry, x, y });
 
                 const card = this.drawAnyCard(creature, x, y);
 
@@ -8627,6 +8764,18 @@ export class GameScene extends Phaser.Scene {
                 }
 
                 cardsContainer.add(card);
+
+                // Marca de las cartas elegidas.
+                if (selection && pickedCount(entry) > 0) {
+                    cardsContainer.add([
+                        this.add.rectangle(x, y, cardWidth + 10, cardHeight + 10)
+                            .setStrokeStyle(6, 0xfacc15),
+                        this.add.circle(x - 90, y - 140, 20, 0xfacc15),
+                        this.add.text(x - 90, y - 140, String(picked.indexOf(entry.indexes[0]) + 1), {
+                            fontSize: "22px", color: "#171923", fontStyle: "bold"
+                        }).setOrigin(0.5)
+                    ]);
+                }
             });
         };
 
@@ -8662,20 +8811,48 @@ export class GameScene extends Phaser.Scene {
 
         popup.add(scrollArea);
 
-        // Clic derecho sobre una carta: vista ampliada.
-        scrollArea.on("pointerdown", (pointer) => {
+        const toggleSelection = entry => {
 
-            if (!pointer.rightButtonDown()) {
-                return;
+            const free = entry.indexes.find(i => !picked.includes(i));
+
+            if (free !== undefined && picked.length < selection.count) {
+                picked.push(free);
+            } else {
+
+                // Sin lugar para otra: quita la última de este grupo que se eligió.
+                const last = [...picked].reverse().find(i => entry.indexes.includes(i));
+
+                if (last === undefined) {
+                    this.showFloatingMessage(`Máximo ${selection.count} cartas.`, "#ff7777");
+                    return;
+                }
+
+                picked.splice(picked.indexOf(last), 1);
             }
+
+            renderCards();
+            refreshSelectionUi();
+        };
+
+        scrollArea.on("pointerdown", (pointer) => {
 
             const hit = cardRects.find(rect =>
                 Math.abs(pointer.x - rect.x) <= cardWidth / 2 &&
                 Math.abs(pointer.y + scrollY - rect.y) <= cardHeight / 2
             );
 
-            if (hit) {
+            if (!hit) {
+                return;
+            }
+
+            // Clic derecho: vista ampliada.
+            if (pointer.rightButtonDown()) {
                 this.showCardPreview(hit.creature, "creature");
+                return;
+            }
+
+            if (selection) {
+                toggleSelection(hit.entry);
             }
         });
 
@@ -8774,7 +8951,9 @@ export class GameScene extends Phaser.Scene {
         // Encabezado, por encima de su fondo.
         const title = this.add.text(
             800, 45,
-            `${playerName} — ${collectionLabel} (${cards.length} cartas)`,
+            selection
+                ? `${selection.title} (${cards.length} cartas en el Mazo)`
+                : `${playerName} — ${collectionLabel} (${cards.length} cartas)`,
             {
                 fontSize: "22px",
                 color: "#ffffff",
@@ -8896,11 +9075,6 @@ export class GameScene extends Phaser.Scene {
         //     }
         // ).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
-        const closeButton = this.add.image(
-            800, 855,
-            "Botón Cerrar"
-        ).setDisplaySize(140, 50).setInteractive({ useHandCursor: true });
-
         const closePopup = () => {
             this.input.off("pointermove", onScrollbarPointerMove);
             this.input.off("pointerup", stopScrollbarDrag);
@@ -8915,10 +9089,67 @@ export class GameScene extends Phaser.Scene {
             }
         };
 
-        this.closeDeckPopup = closePopup;
-        closeButton.on("pointerdown", closePopup);
+        // Visor normal: botón Cerrar.
+        if (!selection) {
 
-        popup.add(closeButton);
+            const closeButton = this.add.image(800, 855, "Botón Cerrar")
+                .setDisplaySize(140, 50)
+                .setInteractive({ useHandCursor: true });
+
+            this.closeDeckPopup = closePopup;
+            closeButton.on("pointerdown", closePopup);
+            popup.add(closeButton);
+            return;
+        }
+
+        // Modo selección: no se puede cerrar (closeAllPopups no lo toca).
+        this.closeDeckPopup = () => {};
+
+        const clearButton = this.add.rectangle(540, 855, 160, 46, 0x475569)
+            .setStrokeStyle(1, 0xffffff)
+            .setInteractive({ useHandCursor: true });
+
+        const clearText = this.add.text(540, 855, "LIMPIAR", {
+            fontSize: "18px", color: "#ffffff", fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        const confirmButton = this.add.rectangle(800, 855, 280, 50, 0x475569)
+            .setStrokeStyle(2, 0xffffff)
+            .setInteractive({ useHandCursor: true });
+
+        const confirmText = this.add.text(800, 855, "", {
+            fontSize: "20px", color: "#ffffff", fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        const counterText = this.add.text(1080, 855, "", {
+            fontSize: "18px", color: "#ffffff"
+        }).setOrigin(0.5);
+
+        popup.add([clearButton, clearText, confirmButton, confirmText, counterText]);
+
+        refreshSelectionUi = () => {
+            counterText.setText(`Seleccionadas: ${picked.length}/${selection.count}`);
+            confirmText.setText(picked.length > 0 ? "AÑADIR A LA MANO" : "NO TOMAR NINGUNA");
+            confirmButton.setFillStyle(picked.length > 0 ? 0x16a34a : 0x475569);
+        };
+
+        clearButton.on("pointerdown", () => {
+            picked.length = 0;
+            renderCards();
+            refreshSelectionUi();
+        });
+
+        confirmButton.on("pointerdown", () => {
+
+            const indexes = [...picked];
+
+            closePopup();
+            this.closeDeckPopup = null;
+
+            selection.onConfirm(indexes);
+        });
+
+        refreshSelectionUi();
     }
 }
 

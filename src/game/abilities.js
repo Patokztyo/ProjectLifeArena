@@ -280,6 +280,7 @@ const CONDITIONS = {
     isGlaciar:      ({ other }) => other != null && other.habitat === "Glaciar",
     isJungle:      ({ other }) => other != null && other.habitat === "Jungla",
     isRiver:      ({ other }) => other != null && other.habitat === "Río",
+    isAmphibian: ({ other }) => other != null && other.family === "Anfibio",
     isInvertebrate: ({ other }) => other != null && other.family === "Invertebrado",
     isDinosaur: ({ other }) => other != null && other.family === "Dinosaurio",
     isReptile: ({ other }) => other != null && other.family === "Reptil",
@@ -537,18 +538,18 @@ function allyAuraTemplate() {
         // ¿Cuánto aporta esta criatura (creature) a la aliada "target"?
         aura({ creature, target }, params) {
 
-            if (creature.boardZone !== params.zone) {
+            // Nunca se mejora a sí misma con su propia aura.
+            if (target === creature) {
                 return null;
             }
 
-            if (params.targets === "allies") {
+            // La zona ahora es opcional: sin "zone", el aura vale en todo el tablero.
+            if (params.zone && creature.boardZone !== params.zone) {
+                return null;
+            }
 
-                // Todas las aliadas menos ella misma.
-                if (target === creature) {
-                    return null;
-                }
-
-            } else if (!params.targets.includes(target.name)) {
+            // "allies": todas las aliadas. Una lista: solo las de esos nombres.
+            if (params.targets !== "allies" && !params.targets.includes(target.name)) {
                 return null;
             }
 
@@ -2038,7 +2039,7 @@ function creatureStatusImmunityTemplate() {
 // EVENTO (Terreno): al inicio del combate mejora (permanente) a cada criatura que cumpla
 // la condición, UNA sola vez por Terreno colocado. Las que entren después la reciben
 // en el siguiente combate.
-// params: { attack?, health?, condition? }
+// params: { attack?, health?, counters?: { adrenaline: 2 }, condition? }
 function boostOnceTemplate() {
     return {
         trigger: "onCombatStart",
@@ -2061,13 +2062,21 @@ function boostOnceTemplate() {
 
             terrain.affected.add(creature);
 
+            const events = [];
             const changes = boostCreature(creature, { attack: params.attack, health: params.health });
 
-            if (Object.keys(changes).length === 0) {
-                return null;
+            if (Object.keys(changes).length > 0) {
+                events.push({ type: "stats", playerId: owner.id, creature, changes });
             }
 
-            return { type: "stats", playerId: owner.id, creature, changes };
+            // Contadores (Adrenalina): params.counters = { adrenaline: 2 }
+            for (const [counter, amount] of Object.entries(params.counters ?? {})) {
+                events.push(
+                    ...(changeCounterWithReactions(owner, creature, counter, amount, terrain, "onCombatStart") ?? [])
+                );
+            }
+
+            return events.length > 0 ? events : null;
         }
     };
 }
@@ -2345,6 +2354,22 @@ function damageTakenFlatTemplate() {
     };
 }
 
+// Habilidades de uso limitado: plantilla -> ¿ya se consumió en esta carta?
+// Para una habilidad nueva de usos limitados, añade aquí su plantilla.
+const EXHAUSTED_CHECKS = {
+    preventDeath: creature => Boolean(creature.deathPrevented),
+};
+
+// ¿Todas las habilidades limitadas de la carta ya se gastaron? (false si no tiene ninguna)
+export function isAbilityExhausted(creature) {
+
+    const limited = (CREATURE_ABILITIES[creature?.abilityID] ?? [])
+        .filter(ability => EXHAUSTED_CHECKS[ability.template]);
+
+    return limited.length > 0 &&
+        limited.every(ability => EXHAUSTED_CHECKS[ability.template](creature));
+}
+
 const TEMPLATES = {
     productionOnKill:   productionTemplate("onKill"),
     productionOnHit:    productionTemplate("onHit"),
@@ -2443,7 +2468,7 @@ const CREATURE_ABILITIES = {
   7: [{ template: "grantProduction", params: { resource: "polymer", amount: 2, condition: "terrainActive" } }],
   8: [{ template: "copyBoostOnEnter", params: { attack: 1, health: 1 } }],
   9: [{ template: "productionOnHit", params: { resource: "meat",  amount: 1, secondResource: "berry", secondAmount: 1 } }],
-  10: [{ template: "productionOnKill", params: { resource: "meat",  amount: 2 } }], // Utahraptor
+  10: [{ template: "productionOnKill", params: { resource: "meat", amount: 2, secondResource: "hide", secondAmount: 1 } }],
   11: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetFamily: "Reptil", targetType: "Acuático", stats: { attack: 1, health: 1 } } }],
   12: [{ template: "sacrificeAlly", params: { stats: { attack: 2, health: 1 } } }],
   13: [{ template: "productionOnKill", params: { resource: "metal", amount: 2 } }], // Ankylosaurus
@@ -2451,7 +2476,7 @@ const CREATURE_ABILITIES = {
   15: [{ template: "damageDealt",  params: { percent: 50,  condition: "lowerRarity" } }],
   16: [{ template: "preventDeath", params: { health: 1 } }],
   17: [{ template: "statusOnKilledBy", params: { status: "freeze" } }],
-  18: [{ template: "productionOnHit", params: { resource: "wood",  amount: 2, secondResource: "berry", secondAmount: 1 } }],
+  18: [{ template: "productionOnHit", params: { resource: "wood",  amount: 3 } }],
   19: [{ template: "statusOnHit", params: { status: "stun", chance: 0.5, guaranteed: "isAquatic" } }],
   20: [{ template: "preventDeath", params: { health: 1 } }],
   21: [{ template: "ignoreBattlefield", params: {} }],
@@ -2479,7 +2504,7 @@ const CREATURE_ABILITIES = {
   40: [{ template: "healthPerRound", params: { zone: "productionZone", amount: 1 } }],
   41: [{ template: "damageTaken",  params: { percent: 50,  condition: "inProductionZone" }}],
   42: [{ template: "boostOnCombatStart", params: { cost: { egg: 3 }, targets: "allies", targetDiet: 3, stats: { attack: 2, health: 2 } } }],
-  43: [{ template: "conditionalProduction", params: { amount: 2, condition: "terrainActive" } }],
+  43: [{ template: "conditionalProduction", params: { amount: 3, condition: "terrainActive" } }],
   44: [{ template: "healthPerRound", params: { zone: "any", amount: -3 } }],
   45: [{ template: "counterPerAllyOnEnter", params: { counter: "adrenaline", perAlly: 2 } }],
   46: [{ template: "rarityLeader", params: { attack: 6, strict: true } }],
@@ -2488,8 +2513,8 @@ const CREATURE_ABILITIES = {
         { template: "damageTaken", params: { percent: 25, condition: "isAquatic" } },
         { template: "boostOnKill", params: { survives: true, targets: "self", condition: "isAquatic", stats: { health: 4 } } }
   ],
-  48: [{ template: "allyAura", params: { zone: "battlefield", targets: "allies", attack: 3, health: 2 } }],
-  49: [{ template: "damageTaken",  params: { percent: 25,  condition: "isHerbivore" } }],
+  48: [{ template: "allyAura", params: { targets: "allies", attack: 3, health: 3 } }],
+  49: [{ template: "damageTaken", params: { percent: 50, condition: "lowerRarity" } }],
   50: [{ template: "boostOnKill", params: { survives: true, targets: "self", stats: { attack: 3, health: 3 } } }],
   51: [{ template: "statusOnHit", params: { status: "burn", amount: 4 } }],
   52: [{ template: "productionOnHit", params: { resource: "meat",  amount: 3, secondResource: "hide", secondAmount: 2 } }],
@@ -2498,8 +2523,8 @@ const CREATURE_ABILITIES = {
   55: [{ template: "boostOnEnterBoard", params: { targets: "allies", targetZone: "any", targetType: "Aéreo", stats: { attack: 2 } } }],
   56: [{ template: "damageDealt",  params: { percent: 250, condition: "isAquatic" } }],
   57: [{ template: "statusOnHit", params: { status: "poison", amount: 3, bonus: { condition: "isTerrestrial", multiplier: 2 } } }],
-  58: [{ template: "allyAura", params: { zone: "battlefield", targets: "allies", nameContains: "Raptor", attack: 3, health: 3 } }],
-  59: [{ template: "allyAura", params: { zone: "battlefield", targets: ["Ichthyosaurus"], attack: 3, health: 3 } }],
+  58: [{ template: "allyAura", params: { targets: "allies", nameContains: "Raptor", attack: 2, health: 3 } }],
+  59: [{ template: "allyAura", params: { targets: ["Ichthyosaurus"], attack: 2, health: 3 } }],
   60: [{ template: "laneSwap", params: { enemy: true } }],
   61: [{ template: "laneSwap", params: { ally: true } }],
   62: [{ template: "laneSwap", params: { ally: true, enemy: true } }],
@@ -2515,7 +2540,7 @@ const CREATURE_ABILITIES = {
   69: [{ template: "attackDebuffOnKilledBy", params: { amount: 1, min: 1 } }],
   70: [{ template: "healthFromDamage", params: { percent: 50 } }],
   71: [{ template: "swapEnemyZones", params: {} }],
-  72: [{ template: "allyAura", params: { zone: "battlefield", targets: "allies", targetType: "Aéreo", excludeNames: ["Quetzalcoatlus"], attack: 3, health: 3 } }],
+  72: [{ template: "allyAura", params: { targets: "allies", targetType: "Aéreo", attack: 3, health: 3 }}],
   73: [{ template: "statusOnKilledBy", params: { status: "poison", amount: 2 } }],
   74: [{ template: "randomProduction", params: { amount: 1 } }],
   75: [{ template: "revealOpponentCard", params: {} }],
@@ -2534,11 +2559,11 @@ const CREATURE_ABILITIES = {
   ],
   80: [{ template: "stunRandomBeforeAttack", params: { zone: "battlefield", condition: "oddRound" } }],
   81: [
-        { template: "transformedAura", params: { attack: 3 } },
+        { template: "transformedAura", params: { attack: 4 } },
         { template: "transformOnCombatStart", params: { into: "Gigantophis Enroscado", condition: "evenRound" } }
   ],
   82: [
-        { template: "transformedAura", params: { health: 3 } },
+        { template: "transformedAura", params: { health: 4 } },
         { template: "transformOnCombatStart", params: { into: "Gigantophis", condition: "oddRound" } }
   ],
   83: [
@@ -2546,7 +2571,7 @@ const CREATURE_ABILITIES = {
         { template: "transformOnEnterBoard",    params: { into: "Anomalocaris Desarrollado", condition: "terrainActive" } }
   ],
   84: [
-        { template: "boostOnTransform", params: { attack: 2, health: 2 } },
+        { template: "boostOnTransform", params: { attack: 3, health: 3 } },
         { template: "transformOnTerrainChange", params: { into: "Anomalocaris", condition: "!terrainActive" } },
         { template: "transformOnEnterBoard",    params: { into: "Anomalocaris", condition: "!terrainActive" } }
   ],

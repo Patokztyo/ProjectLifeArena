@@ -149,10 +149,12 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false } = {}
 
 
         let poisonDamage = 1;
+        let poisonRarityMultiplierDamage = Math.ceil(Number(creature.rarity) / 2);
+
         if(statuses.poison > 3) {
-            poisonDamage = 3 + Number(creature.rarity);
+            poisonDamage = 3 + poisonRarityMultiplierDamage;
         } else {
-            poisonDamage = statuses.poison + Number(creature.rarity);
+            poisonDamage = statuses.poison + poisonRarityMultiplierDamage;
         }
 
 

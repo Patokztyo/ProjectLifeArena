@@ -1,9 +1,6 @@
 ===NUEVA FUNCIÓN: CREADOR DE MAZOS===
 Permite crear, editar y compartir hasta 5 mazos por usuario.
 
-===NUEVA MECÁNICA: ADRENALINA===
-
-
 ===NUEVAS CARTAS===
 Criaturas:
 Deinosuchus - Épica
@@ -27,6 +24,7 @@ Terrenos:
 Cretácico - Épica
 Jurásico - Épica
 Silúrico - Rara
+Carbonífero - Poco Común
 Nube de Pólen - Común
 
 Eventos:
@@ -43,13 +41,18 @@ Brebaje Energético - Rara
 -Eliminados los mazos pre fabricados.
 -Cambiados los nombres de Arctodus (Oso) y Dire Wolf.
 
-Rotación de cartas
--Fuera: Compsognathus, Megalodon, Diplodocus y Mosasaurus.
--Vuelven: Gallimimus y Plesiosaurus.
-
-Combate
+Jugabilidad y Combate
+-Añadido un indicador de cuantas cartas faltan por perder para que el jugador pierda salud.
+-Añadido un indicador visual de cuando una habilidad de usos limitados ya se gastó.
+-Ahora se otorga Combustible a los jugadores cada 3 rondas de partida.
+-Ahora los terrenos no pueden ser reemplazados por otro si este es de menor o igual rareza que el activo.
+-Perder 3 o más cartas en combate ahora quita 3 de salud al jugador, más salud es restada en base a las cartas perdidas por encima de 3.
 -Ahora las cartas de las esquinas no podrán golpear a las de la esquina contraria bajo condiciones normales.
 -Ahora la carta de en medio cede el objetivo central y selecciona objetivo al final ya que puede golpear a todo el tablero.
+
+Rotación de cartas
+-Fuera: Compsognathus, Stegosaurus, Thylacoleo, Megalodon, Diplodocus y Mosasaurus.
+-Vuelven: Gallimimus y Plesiosaurus.
 
 ===CAMBIOS DE BALANCE===
 Veneno
@@ -98,11 +101,48 @@ Baryonyx
 -Hábitat Acuático > Terrestre.
 -Salud 4 > 5.
 
+Castoroides
+-Producción
+    -Madera 2 > 3.
+    -Bayas 0 > 1.
+
+Brontosaurus
+-Habilidad: Reduce -25% [Daño] recibido de objetivos [Herbívoros] > Reduce -50% [Daño] recibido de objetivos de menor [Rareza].
+-Inconsciencia 110 > 120.
+
+Yutyrannus
+-Habilidad: Al estar en [Campo de Batalla] aumenta +2 [Salud] y +3 [Ataque] a los aliados > Al estar en el tablero aumenta +3 [Salud] y [Ataque] a los aliados.
+-Inconsciencia 125 > 140.
+-Salud 7 > 8.
+
+Quetzalcoatlus
+-Habilidad: Al estar en en el [Campo de Batalla] aumenta +3 [Salud] y [Ataque] a los aliados [Aéreos], excepto [Quetzalcoatlus] > Al estar en el tablero aumenta +3 [Salud] y [Ataque] a los aliados [Aéreos].
+-Inconsciencia 115 > 135.
+
+Megaraptor
+-Habilidad: Al estar en el [Campo de Batalla] aumenta +3 [Salud] y +3 [Ataque] a los aliados con "Raptor" en su nombre > Al estar en el tablero aumenta +3 [Salud] y +2 [Ataque] a los aliados con "Raptor" en su nombre.
+-Inconsciencia 75 > 80.
+
+Shastasaurus
+-Habilidad: Al estar en el [Campo de Batalla] aumenta +3 [Salud] y +3 [Ataque] a los [Ichthyosaurus] aliados > Al estar en el tablero aumenta +3 [Salud] y +2 [Ataque] a los [Ichthyosaurus] aliados.
+
 Protoceratops
 -Habilidad: Antes del combate consume 2 [Huevos] para aumentar +3 [Salud] a los aliados [Acuáticos] en [Campo de Batalla] > Antes del combate consume 2 [Huevos] para aumentar +2 [Salud] a los aliados [Acuáticos] en [Campo de Batalla].
 
 Ichthyosaurus
 -Habilidad: Al debilitarse aumenta +1 [Salud] y +1 [Ataque] a los aliados [Acuáticos] en el tablero > Al debilitarse aumenta +1 [Salud] y +1 [Ataque] a los [Reptiles] [Acuáticos] aliados en el tablero.
+
+Dunkleosteus
+-Habilidad: Al tener [Terreno] activo aumenta +2 su producción en todos sus recursos > Al tener [Terreno] activo aumenta +3 su producción en todos sus recursos.
+
+Anomalocaris
+-Anomalocaris Desarrollado
+    -Habilidad: Al [Transformarse] en esta carta aumenta +2 [Salud] y +2 [Ataque]. Al dejar de tener [Terreno] activo se [Transforma] en [Anomalocaris] > Al [Transformarse] en esta carta aumenta +3 [Salud] y +3 [Ataque]. Al dejar de tener [Terreno] activo se [Transforma] en [Anomalocaris].
+
+Gigantophis
+-Habilidad: Mientras está [Transformado] en esta [Carta] aumenta +3 [Ataque]. Antes del combate, si es ronda par se [Transforma] en [Gigantophis Enroscado] > Mientras está [Transformado] en esta [Carta] aumenta +4 [Ataque]. Antes del combate, si es ronda par se [Transforma] en [Gigantophis Enroscado].
+-Gigantophis Enroscado
+    -Habilidad: Mientras está [Transformado] en esta [Carta] aumenta +3 [Salud]. Antes del combate, si es ronda impar se [Transforma] en [Gigantophis] > Mientras está [Transformado] en esta [Carta] aumenta +4 [Salud]. Antes del combate, si es ronda impar se [Transforma] en [Gigantophis].
 
 Phiomia
 -Salud 5 > 4.
@@ -117,7 +157,17 @@ Parasaurolophus
 -Producción de Bayas 1 > 2.
 
 Utahraptor
+-Habilidad: Al derrotar a un objetivo produce 2 [Carne] > Al derrotar a un objetivo produce 2 [Carne] y 1 [Piel].
 -Producción de Carne 1 > 2.
+
+Pachycephalosaurus
+-Producción de Piedra 1 > 2.
+
+Triceratops
+-Producción de Bayas 1 > 2.
+
+Achatina
+-Producción de bayas 0 > 2.
 
 Mammoth
 -Producción de Madera 3 > 4.
@@ -133,6 +183,9 @@ Sabertooth
 
 Desmodus
 -Inconsciencia 55 > 60.
+
+Therizinosaurus
+-Inconsciencia 120 > 130.
 
 Poción Pequeña
 -Rareza Poco Común > Común.
@@ -151,6 +204,7 @@ Rifle Largo
 
 ===CORRECIÓN DE ERRORES===
 General
+-El beneficio de la carta común gratis ya no se pierde al colocar cartas por otro medio.
 -Los problemas de estado ya no se pierden cuando las cartas son movidas por medio de habilidades.
 -Habilidades de intercambio de posiciones ya no requieren que todos los espacios afectados estén ocupados por cartas.
 

@@ -8,8 +8,9 @@ export const UTILITY_EFFECTS = {
         { template: "loseHealthPercent", params: { percent: 50, round: "floor", filter: { family: "Dinosaurio" } } },
         { template: "summonGhostTerrain", params: { terrain: "Cráter de Chicxulub" } }
     ],
-    3: [{ template: "grantAllResources", params: { amount: 2 } }],
+    3: [{ template: "grantAllResources", params: { amount: 8 } }],
     5: [{ template: "loseHealth", params: { amount: 3, filter: { type: "Terrestre" } } }],
+    8: [{ template: "gainHealth", params: { amount: 3, filter: { type: "Aéreo" } } }],
     12: [{ template: "gainHealth", params: { amount: 1, side: "allies", zone: "battlefield" } }],
     13: [{ template: "gainHealth", params: { amount: 3, side: "allies", zone: "battlefield" } }],
     14: [{ template: "counterOnTarget", params: { counter: "adrenaline", amount: 8 } }],
@@ -43,9 +44,13 @@ export const TERRAIN_EFFECTS = {
         { template: "creatureStatusImmunity", params: { condition: "isFish" } },
         { template: "creatureStatusImmunity", params: { condition: "isInvertebrate" } }
     ],
+    11: [
+        { template: "boostOnce", params: { health: 2, counters: { adrenaline: 3 }, condition: "isAmphibian" } },
+        { template: "boostOnce", params: { health: 2, counters: { adrenaline: 3 }, condition: "isInvertebrate" } }
+    ],
     16: [
-        { template: "healthOnCombatStart", params: { amount: -2, condition: "isDinosaur" } },
-        { template: "boostOnce", params: { attack: 2, condition: "isMammal" } }
+        { template: "healthOnCombatStart", params: { amount: -3, condition: "isDinosaur" } },
+        { template: "boostOnce", params: { attack: 3, condition: "isMammal" } }
     ],
     19: [
         { template: "boostOnce", params: { attack: 2, health: 2, condition: "isDinosaur" } },

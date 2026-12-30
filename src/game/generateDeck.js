@@ -100,11 +100,12 @@ export const BANNED_CREATURES = new Set([
     "Megalodon",
     "Diplodocus",
     "Mosasaurus",
+    "Stegosaurus",
+    "Thylacoleo"
 ]);
 
 // Utilidades que NO pueden aparecer en un mazo procedural (por nombre)
 export const BANNED_UTILITIES = new Set([
-    "Carbonífero",
     "Cráter de Chicxulub",
     "Nube de Pólen"
 ]);

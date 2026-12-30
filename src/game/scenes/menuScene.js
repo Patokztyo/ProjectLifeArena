@@ -1,5 +1,17 @@
 import Phaser from "phaser";
-import changelog from "../changelogs/0.5.txt?raw";
+// Todas las notas de parche de la carpeta, de la versión más nueva a la más vieja.
+const changelogFiles = import.meta.glob("../changelogs/*.txt", {
+    query: "?raw",
+    import: "default",
+    eager: true
+});
+
+const CHANGELOGS = Object.entries(changelogFiles)
+    .map(([path, text]) => ({
+        version: path.split("/").pop().replace(/\.txt$/, ""),
+        text
+    }))
+    .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
 
 export class MenuScene extends Phaser.Scene {
 
@@ -99,9 +111,16 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // Ventana con el texto de las notas de parche (rueda del mouse o barra lateral).
-    showChangelogPopup() {
+    showChangelogPopup(version = CHANGELOGS[0]?.version) {
 
         if (this.changelogPopup?.active) {
+            return;
+        }
+
+        const entry = CHANGELOGS.find(item => item.version === version);
+
+        if (!entry) {
+            this.showMessage("No hay notas de parche.");
             return;
         }
 
@@ -124,15 +143,15 @@ export class MenuScene extends Phaser.Scene {
 
         // Área visible del texto (deja espacio a la derecha para la barra).
         const viewX = boxX - boxWidth / 2 + 40;
-        const viewY = boxY - boxHeight / 2 + 90;
+        const viewY = boxY - boxHeight / 2 + 130;
         const viewWidth = boxWidth - 100;
-        const viewHeight = boxHeight - 190;
+        const viewHeight = boxHeight - 230;
 
         // El texto vive en un contenedor; el contenedor es el que se mueve y se recorta.
         const content = this.add.container(0, 0);
         popup.add(content);
 
-        const text = this.add.text(viewX, viewY, changelog, {
+        const text = this.add.text(viewX, viewY, entry.text, {
             fontSize: "18px",
             color: "#e2e8f0",
             wordWrap: { width: viewWidth },
@@ -157,7 +176,7 @@ export class MenuScene extends Phaser.Scene {
         ]);
 
         // El título va por encima de la franja superior.
-        popup.add(this.add.text(boxX, boxY - boxHeight / 2 + 40, "NOTAS DE PARCHE — V 5", {
+        popup.add(this.add.text(boxX, boxY - boxHeight / 2 + 38, `NOTAS DE PARCHE — V ${entry.version}`, {
             fontSize: "28px",
             color: "#ffffff",
             fontStyle: "bold"
@@ -251,7 +270,7 @@ export class MenuScene extends Phaser.Scene {
         closeButton.on("pointerover", () => closeButton.setFillStyle(0x4a5368));
         closeButton.on("pointerout", () => closeButton.setFillStyle(0x343b4c));
 
-        closeButton.on("pointerdown", () => {
+        const close = () => {
             this.input.off("pointermove", onPointerMove);
             this.input.off("pointerup", stopDrag);
             this.input.off("pointerupoutside", stopDrag);
@@ -260,6 +279,45 @@ export class MenuScene extends Phaser.Scene {
             maskShape.destroy();
             popup.destroy();
             this.changelogPopup = null;
+        };
+
+        closeButton.on("pointerdown", close);
+
+        // ---------------- Selector de versión ----------------
+        const chipWidth = 90;
+        const chipGap = 10;
+        const chipsY = boxY - boxHeight / 2 + 88;
+        const chipsLeft = boxX - (CHANGELOGS.length * (chipWidth + chipGap) - chipGap) / 2;
+
+        CHANGELOGS.forEach((item, index) => {
+
+            const active = item.version === entry.version;
+            const x = chipsLeft + chipWidth / 2 + index * (chipWidth + chipGap);
+
+            const chip = this.add.rectangle(x, chipsY, chipWidth, 32, active ? 0x4a5368 : 0x252a38)
+                .setStrokeStyle(active ? 2 : 1, active ? 0x7CFC90 : 0x3a4152)
+                .setInteractive({ useHandCursor: true });
+
+            const label = this.add.text(x, chipsY, `V ${item.version}`, {
+                fontSize: "15px",
+                color: active ? "#ffffff" : "#94a3b8",
+                fontStyle: "bold"
+            }).setOrigin(0.5);
+
+            chip.on("pointerdown", () => {
+
+                if (active) {
+                    return;
+                }
+
+                // Se cierra y se vuelve a abrir con el archivo elegido.
+                this.time.delayedCall(0, () => {
+                    close();
+                    this.showChangelogPopup(item.version);
+                });
+            });
+
+            popup.add([chip, label]);
         });
 
         popup.add([closeButton, closeText]);

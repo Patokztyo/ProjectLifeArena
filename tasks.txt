@@ -1,7 +1,5 @@
 Pendientes
--Invertir orden de ataque cada ronda con una representación visual.
--Daño sobrante fijo previo al aumento.
--Agregar botón de rendirse.
+Recalcular el combate tras efectuar la acción e cada carril.
 
 Roadmap
 -Jugar contra CPU.
@@ -12,3 +10,4 @@ Conceptos
 -Log de opciones por turno.
 -Buscar una forma de ganar más rápido en late game.
 -Mecánica de Sangrado (statusEffect).
+-Mecánica de Armadura (combatComplements).

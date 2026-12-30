@@ -5,9 +5,11 @@ import {
     placeTamedCreature, placeFirstCreature, calculatePlayerDamage, getCreatureProduction,
     effectiveAttack, effectiveHealth, checkSacrificeAlly, sacrificeAlly,
     checkActiveAbility, activeTemplateOf, calculateProduction,
-    GRINDER_AMOUNT, GRINDER_HEALTH_COST, roundsUntilGasoline, cardsUntilLossDamage
+    GRINDER_AMOUNT, GRINDER_HEALTH_COST, roundsUntilGasoline, cardsUntilLossDamage,
+    combatLeader, surrender
 } from "../setupGame.js";
 import { hasAbilityTemplate, canBeDevoured, boostCreature, isAbilityExhausted } from "../abilities.js";
+import { habitatImmunity } from "../statusEffects.js";
 import { utilityNeedsTarget } from "../utilities/utilityLogic.js";
 import { getDietFoodText, getFeedingCost, getToolAmmo } from "../taming.js";
 import { applyAction, stateChecksum, stateSummary, locateCreature } from "../actions.js";
@@ -159,6 +161,8 @@ export class GameScene extends Phaser.Scene {
         this.load.image("Reverso Carta", "/assets/misc/ReverseCard.png");
         this.load.image("Denegado", "/assets/misc/Denied.png");
         this.load.image("Calavera", "/assets/misc/Death.png");
+        this.load.image("Flecha", "/assets/misc/Arrow.png");
+        this.load.image("Combate", "/assets/misc/Combat.png");
         this.load.image("Picadora", "/assets/misc/Grinder.png");
         this.load.image("Aturdimiento", "/assets/statusEffects/Aturdimiento.png");
         this.load.image("Congelación", "/assets/statusEffects/Congelación.png");
@@ -505,6 +509,14 @@ export class GameScene extends Phaser.Scene {
         // Estas dos tienen animación propia.
         if (action.type === "endTurn") {
             this.runEndTurn(message);
+            return;
+        }
+
+        if (action.type === "surrender") {
+
+            this.act(action, { remote: true, message });
+            this.closeAllPopups();
+            this.showVictoryScreen(this.gameState.winner);
             return;
         }
 
@@ -1005,23 +1017,32 @@ export class GameScene extends Phaser.Scene {
                 break;
         };
 
-        // const torporBackground = this.add.rectangle(
-        //     x + 70, y - 15, 50, 22, 
-        //     0x171923
-        // ).setStrokeStyle(1, rarityFrameColor);
+        const habitatBackground = this.add.rectangle(
+            x + 60, y - 11, 70, 14, 
+            0x171923
+        ).setStrokeStyle(1, rarityFrameColor);
 
-        // const torporIcon = this.add.image(
-        //     x + 60, y - 15, "Dormir"
-        // ).setDisplaySize(18,18);
+        const habitatText = this.add.text(
+            x + 64, y - 11,
+            creature.habitat,
+            {
+                fontSize: "6px",
+                color: "#ffffff",
+                align: "left",
+            }
+        ).setOrigin(0.5);
 
-        // const torporText = this.add.text(
-        //     x + 81, y - 15,
-        //     `${creature.torpor}`,
-        //     {
-        //         fontSize: "13px",
-        //         color: "#ffffff"
-        //     }
-        // ).setOrigin(0.5);
+        // Inmunidad que da el hábitat. Sin inmunidad, ambos íconos quedan ocultos.
+        const immuneStatus = habitatImmunity(creature.habitat);
+
+        const immunityIcon = this.add.image(
+            x + 86, y - 11,
+            immuneStatus ? STATUS_VISUALS[immuneStatus].image : "Quemadura"
+        ).setDisplaySize(11, 11).setVisible(Boolean(immuneStatus));
+
+        const denyIcon = this.add.image(
+            x + 90, y - 8, "Denegado"
+        ).setDisplaySize(6, 6).setVisible(Boolean(immuneStatus));
 
         const dietIcon = this.add.image(
             x, y - 5, dietName
@@ -1146,6 +1167,10 @@ export class GameScene extends Phaser.Scene {
             healthText,
             attackIcon,
             attackText,
+            habitatBackground,
+            habitatText,
+            immunityIcon,
+            denyIcon,
             typeBackground,
             typeIcon,
             torporBackground,
@@ -3393,15 +3418,10 @@ export class GameScene extends Phaser.Scene {
             0x202634
         ).setStrokeStyle(2, 0x78839c);
 
-        // this.add.text(220, 405, this.getPlayerName(this.player2), {
-        //     fontSize: "12px",
-        //     color: "#cbd5e1"
-        // }).setOrigin(0, 0.5);
+        this.combatArrow = this.add.image(580, 450, "Flecha").setDisplaySize(82, 64);
+        this.add.image(580, 450, "Combate").setDisplaySize(22, 22);
 
-        // this.add.text(220, 495, this.getPlayerName(this.player1), {
-        //     fontSize: "12px",
-        //     color: "#cbd5e1"
-        // }).setOrigin(0, 0.5);
+        this.refreshCombatArrow();
     }
 
     drawCreatureSlots(player, startX, y) {
@@ -3974,6 +3994,7 @@ export class GameScene extends Phaser.Scene {
         this.drawPlayer1Board();
         this.refreshBoardZones();
         this.drawEndTurnButton();
+        this.drawSurrenderButton();
         this.createDropZones();
         this.drawHand();
         this.drawTurnIndicator();
@@ -4642,6 +4663,141 @@ export class GameScene extends Phaser.Scene {
         this.endTurnButton = this.add.container(0, 0, [button, buttonText]);
     }
 
+    drawSurrenderButton() {
+
+        const x = 1450;
+        const y = 492;
+        const enabled = this.isMyTurn() && !this.gameState.gameOver;
+
+        const button = this.add.rectangle(
+            x, y,
+            80, 25,
+            0x343b4c
+        ).setStrokeStyle(2, enabled ? 0xb45454 : 0x78839c);
+
+        const buttonText = this.add.text(
+            x, y,
+            enabled ? "RENDIRSE" : "TURNO DEL\nRIVAL",
+            {
+                fontSize: "14px",
+                color: enabled ? "#ff9a9a" : "#78839c",
+                fontStyle: "bold",
+                align: "center"
+            }
+        ).setOrigin(0.5);
+
+        // Fuera de tu turno el botón no hace nada.
+        if (enabled) {
+
+            button.setInteractive({ useHandCursor: true });
+
+            button.on("pointerover", () => button.setFillStyle(0x4a5368));
+            button.on("pointerout", () => button.setFillStyle(0x343b4c));
+
+            button.on("pointerdown", pointer => {
+
+                if (pointer.rightButtonDown()) {
+                    return;
+                }
+
+                this.openSurrenderConfirm();
+            });
+        }
+
+        this.surrenderButton = this.add.container(0, 0, [button, buttonText]);
+    }
+
+    // Ventana de confirmación antes de rendirse.
+    openSurrenderConfirm() {
+
+        if (
+            this.surrenderConfirm?.active ||
+            this.combatAnimating ||
+            this.gameState.gameOver ||
+            !this.canActNow()
+        ) {
+            return;
+        }
+
+        const dialog = this.add.container(0, 0).setDepth(3400);
+        this.surrenderConfirm = dialog;
+
+        // Cubre el tablero y bloquea sus clics.
+        const shade = this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.7).setInteractive();
+        const panel = this.add.rectangle(800, 450, 460, 220, 0x252a38).setStrokeStyle(2, 0x78839c);
+
+        const title = this.add.text(800, 395, "¿Quieres rendirte?", {
+            fontSize: "26px",
+            color: "#ffffff",
+            fontStyle: "bold"
+        }).setOrigin(0.5);
+
+        const hint = this.add.text(800, 435, "Tu rival ganará la partida.", {
+            fontSize: "15px",
+            color: "#cbd5e1"
+        }).setOrigin(0.5);
+
+        dialog.add([shade, panel, title, hint]);
+
+        const addButton = (x, label, stroke, textColor, onClick) => {
+
+            const box = this.add.rectangle(x, 505, 190, 46, 0x343b4c)
+                .setStrokeStyle(2, stroke)
+                .setInteractive({ useHandCursor: true });
+
+            const text = this.add.text(x, 505, label, {
+                fontSize: "15px",
+                color: textColor,
+                fontStyle: "bold"
+            }).setOrigin(0.5);
+
+            box.on("pointerover", () => box.setFillStyle(0x4a5368));
+            box.on("pointerout", () => box.setFillStyle(0x343b4c));
+            box.on("pointerdown", pointer => {
+                if (!pointer.rightButtonDown()) {
+                    onClick();
+                }
+            });
+
+            dialog.add([box, text]);
+        };
+
+        addButton(700, "CANCELAR", 0x78839c, "#ffffff", () => this.closeSurrenderConfirm());
+        addButton(900, "SÍ, RENDIRME", 0xb45454, "#ff9a9a", () => this.confirmSurrender());
+    }
+
+    closeSurrenderConfirm() {
+
+        if (this.surrenderConfirm?.active) {
+            this.surrenderConfirm.destroy();
+        }
+
+        this.surrenderConfirm = null;
+    }
+
+    confirmSurrender() {
+
+        this.closeSurrenderConfirm();
+
+        if (this.combatAnimating || this.gameState.gameOver || !this.canActNow()) {
+            return;
+        }
+
+        const result = this.act({ type: "surrender" });
+
+        if (!result.success) {
+            this.showFloatingMessage(result.message, "#ff7777");
+            return;
+        }
+
+        this.cancelSacrificeMode();
+        this.closeAllPopups();
+        this.clearHandSelection();
+        this.hideCardPreview();
+
+        this.showVictoryScreen(this.gameState.winner);
+    }
+
     // Botones debajo del Espacio de Domesticación:
     //  1. Fabricar otra vez la última herramienta de domesticación.
     //  2. Fabricar munición para la herramienta que está equipada.
@@ -4943,6 +5099,19 @@ export class GameScene extends Phaser.Scene {
         this.turnIndicator.setText(
             `Ronda ${this.gameState.roundNumber + 1} · Turno ${this.gameState.turnNumber} — ${this.getPlayerName(this.gameState.currentPlayer)}`
         );
+        
+        this.refreshCombatArrow();
+    }
+
+    // La flecha indica la dirección del combate desde MI perspectiva: a la derecha si yo cierro la
+    // ronda (soy el último en jugar), a la izquierda si la cierra el rival.
+    refreshCombatArrow() {
+
+        if (!this.combatArrow?.active) {
+            return;
+        }
+
+        this.combatArrow.setFlipX(combatLeader(this.gameState) !== this.player1);
     }
 
     handleEndTurn() {
@@ -8140,6 +8309,8 @@ export class GameScene extends Phaser.Scene {
                 : "Ambos se quedaron sin cartas: gana quien tiene más salud.";
         } else if (reason === "noCards") {
             subtitleText = `${loser} se quedó sin cartas.`;
+        } else if (reason === "surrender") {
+            subtitleText = `${loser} se rindió.`;
         } else {
             subtitleText = isDraw
                 ? "Ambos jugadores se quedaron sin salud."

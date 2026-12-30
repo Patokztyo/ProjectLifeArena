@@ -26,6 +26,7 @@ const VALIDATORS = {
         a.indexes.every(i => Number.isInteger(i) && i >= 0 && i < 500),
     grind: a => ["wood", "stone", "hide"].includes(a.resource),
     move: a => isPlace(a.from) && isPlace(a.to),
+    surrender: () => true,
     endTurn: () => true
 };
 

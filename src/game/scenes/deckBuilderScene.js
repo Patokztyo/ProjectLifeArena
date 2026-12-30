@@ -16,6 +16,8 @@ const CREATURE_TYPES = ["Terrestre", "Aéreo", "Acuático"];
 const UTILITY_TYPES = ["Terreno", "Evento", "Consumible"];
 // Textura de cada recurso, en el orden de creature.production.
 const RESOURCE_ICONS = ["Madera", "Piedra", "Piel", "Metal", "Polímero", "Bayas", "Carne", "Huevo"];
+// Escala de la carta que aparece al pasar el cursor (el catálogo las dibuja a 0.5; el clic derecho, a 2.5).
+const HOVER_CARD_SCALE = 1.5;
 
 export class DeckBuilderScene extends Phaser.Scene {
 
@@ -115,6 +117,7 @@ export class DeckBuilderScene extends Phaser.Scene {
         this.cleanups = [];
 
         this.hideCardPreview?.();
+        this.hideHoverCard();
 
         this.popup?.destroy();
         this.popup = null;
@@ -295,6 +298,55 @@ export class DeckBuilderScene extends Phaser.Scene {
             duration: 500,
             onComplete: () => message.destroy()
         });
+    }
+
+    // Carta ampliada mientras el cursor está encima. Va fuera de las zonas con máscara
+    // para que no se recorte; "owner" y "key" evitan que el "pointerout" de una carta
+    // borre la ampliación de la siguiente.
+    showHoverCard(item, x, y, owner, key) {
+
+        this.hideHoverCard();
+
+        const card = this.drawAnyCard(item, 0, 0)
+            .setScale(HOVER_CARD_SCALE)
+            .setDepth(900);
+
+        // Mantener la carta completa dentro de la pantalla.
+        const halfWidth = 215 * HOVER_CARD_SCALE / 2;
+        const halfHeight = 300 * HOVER_CARD_SCALE / 2;
+
+        card.setPosition(
+            Phaser.Math.Clamp(x, halfWidth + 8, 1600 - halfWidth - 8),
+            Phaser.Math.Clamp(y, halfHeight + 8, 900 - halfHeight - 8)
+        );
+
+        // Textos más nítidos al ampliarse.
+        card.each(child => {
+            if (child instanceof Phaser.GameObjects.Text) {
+                child.setResolution(2);
+            }
+        });
+
+        this.hoverCard = card;
+        this.hoverOwner = owner;
+        this.hoverKey = key;
+    }
+
+    // Sin argumentos la quita siempre; con owner/key solo si esa es la que la abrió.
+    hideHoverCard(owner = null, key = null) {
+
+        if (owner && this.hoverOwner !== owner) {
+            return;
+        }
+
+        if (key && this.hoverKey !== key) {
+            return;
+        }
+
+        this.hoverCard?.destroy();
+        this.hoverCard = null;
+        this.hoverOwner = null;
+        this.hoverKey = null;
     }
 
     confirm(text, yesLabel, onYes) {
@@ -503,7 +555,14 @@ export class DeckBuilderScene extends Phaser.Scene {
             };
 
         this.dirty = false;
-        this.filters = { tab: "creatures", rarity: null, type: null };
+        this.filters = {
+            tab: "creatures",
+            rarity: null,
+            type: null,
+            family: null,
+            habitat: null,
+            resources: []      // índices de producción (posición en RESOURCE_ICONS)
+        };
 
         this.showEditor();
     }
@@ -594,6 +653,12 @@ export class DeckBuilderScene extends Phaser.Scene {
         this.statusLayer = this.add.container(0, 0);
         view.add(this.statusLayer);
 
+        // Al desplazar con la rueda, la carta bajo el cursor cambia: se quita la ampliación.
+        const hideOnWheel = () => this.hideHoverCard();
+
+        this.input.on("wheel", hideOnWheel);
+        this.cleanups.push(() => this.input.off("wheel", hideOnWheel));
+
         this.renderCatalog();
         this.refreshEditor();
     }
@@ -659,20 +724,241 @@ export class DeckBuilderScene extends Phaser.Scene {
         });
 
         // Tipo.
-        const types = filters.tab === "creatures" ? CREATURE_TYPES : UTILITY_TYPES;
+        if (filters.tab === "creatures") {
 
-        [[null, "Todos"], ...types.map(type => [type, type])].forEach(([value, label], index) => {
-            chip(110 + index * 135, 152, 125, label, filters.type === value, 0x78839c, () => {
-                filters.type = value;
-                apply();
+            // Un botón abre la ventana de filtros; al lado, un resumen de lo activo.
+            const active = [
+                filters.type,
+                filters.family,
+                filters.habitat,
+                ...filters.resources.map(index => RESOURCE_ICONS[index])
+            ].filter(Boolean);
+
+            chip(110, 152, 125, active.length ? `FILTROS (${active.length})` : "FILTROS",
+                active.length > 0, 0x7CFC90, () => this.openFilterPopup());
+
+            if (active.length > 0) {
+
+                chip(245, 152, 100, "LIMPIAR", false, 0x78839c, () => {
+                    filters.type = null;
+                    filters.family = null;
+                    filters.habitat = null;
+                    filters.resources = [];
+                    apply();
+                });
+
+                layer.add(this.add.text(310, 152, active.join("  ·  "), {
+                    fontSize: "13px",
+                    color: "#cbd5e1",
+                    wordWrap: { width: 720 }
+                }).setOrigin(0, 0.5));
+            }
+
+        } else {
+
+            [[null, "Todos"], ...UTILITY_TYPES.map(type => [type, type])].forEach(([value, label], index) => {
+                chip(110 + index * 135, 152, 125, label, filters.type === value, 0x78839c, () => {
+                    filters.type = value;
+                    apply();
+                });
             });
-        });
+        }
     }
 
     copyLimit(kind, item) {
         return kind === "creatures"
             ? (DECK_RULES.copiesByRarity[item.rarity] ?? 1)
             : DECK_RULES.maxCopiesUtility;
+    }
+
+    // Valores distintos de un campo de las criaturas del catálogo (familias, hábitats...).
+    uniqueValues(field) {
+        return [...new Set(this.creatures.map(card => card[field]).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, "es"));
+    }
+
+    // ¿La carta pasa los filtros actuales?
+    passesFilters(card) {
+
+        const f = this.filters;
+
+        if (f.rarity !== null && card.rarity !== f.rarity) return false;
+        if (f.type && card.type !== f.type) return false;
+
+        if (f.tab !== "creatures") return true;
+
+        if (f.family && card.family !== f.family) return false;
+        if (f.habitat && card.habitat !== f.habitat) return false;
+
+        return f.resources.every(index => Number(card.production?.[index]) > 0);
+    }
+
+    // Ventana de filtros de criaturas.
+    openFilterPopup() {
+
+        this.hideHoverCard?.();
+        this.popup?.destroy();
+
+        const filters = this.filters;
+        const popup = this.add.container(0, 0).setDepth(1000);
+        this.popup = popup;
+
+        const close = () => {
+            popup.destroy();
+
+            if (this.popup === popup) {
+                this.popup = null;
+            }
+
+            this.buildFilters();
+            this.renderCatalog();
+        };
+
+        const reopen = () => this.openFilterPopup();
+
+        // ---- Medidas ----
+        const perRow = 6;
+        const chipWidth = 132;
+        const chipHeight = 30;
+        const gap = 8;
+        const left = 800 - (perRow * (chipWidth + gap) - gap) / 2;
+        const titleHeight = 26;
+
+        const sections = [
+            { title: "TIPO", field: "type", options: CREATURE_TYPES },
+            { title: "FAMILIA", field: "family", options: this.uniqueValues("family") },
+            { title: "HÁBITAT", field: "habitat", options: this.uniqueValues("habitat") }
+        ];
+
+        const rowsOf = (count) => Math.ceil((count + 1) / perRow);   // +1 por "Todos"
+
+        let height = 70 + 80;                                          // encabezado + botones
+        sections.forEach(s => height += titleHeight + rowsOf(s.options.length) * (chipHeight + gap) + 10);
+        height += titleHeight + 40 + gap + 10;                         // producción
+
+        const top = 450 - height / 2;
+
+        // ---- Fondo ----
+        const backdrop = this.add.rectangle(800, 450, 1600, 900, 0x000000, 0.6).setInteractive();
+        backdrop.on("pointerdown", () => this.time.delayedCall(0, close));
+
+        popup.add([
+            backdrop,
+            this.add.rectangle(800, 450, 900, height, 0x171923, 0.98)
+                .setStrokeStyle(2, 0x78839c)
+                .setInteractive()      // evita que el clic llegue al fondo y cierre la ventana
+        ]);
+
+        const matches = this.creatures.filter(card => this.passesFilters(card)).length;
+
+        popup.add([
+            this.add.text(800, top + 24, "FILTRAR CRIATURAS", {
+                fontSize: "22px", color: "#ffffff", fontStyle: "bold"
+            }).setOrigin(0.5),
+            this.add.text(800, top + 50, `${matches} criatura${matches === 1 ? "" : "s"} coinciden`, {
+                fontSize: "14px", color: "#94a3b8"
+            }).setOrigin(0.5)
+        ]);
+
+        const chip = (x, y, width, height, label, active, onClick) => {
+
+            const rect = this.add.rectangle(x, y, width, height, active ? 0x4a5368 : 0x252a38)
+                .setStrokeStyle(active ? 2 : 1, active ? 0x7CFC90 : 0x3a4152)
+                .setInteractive({ useHandCursor: true });
+
+            const text = this.add.text(x, y, label, {
+                fontSize: "12px",
+                color: active ? "#ffffff" : "#94a3b8",
+                fontStyle: "bold",
+                align: "center",
+                wordWrap: { width: width - 10 }
+            }).setOrigin(0.5);
+
+            rect.on("pointerdown", (pointer) => {
+                if (!pointer.rightButtonDown()) {
+                    this.time.delayedCall(0, onClick);
+                }
+            });
+
+            popup.add([rect, text]);
+
+            return rect;
+        };
+
+        // ---- Tipo, Familia, Hábitat (una opción cada uno; clic de nuevo la quita) ----
+        let y = top + 76;
+
+        sections.forEach(({ title, field, options }) => {
+
+            popup.add(this.add.text(left, y, title, {
+                fontSize: "13px", color: "#facc15", fontStyle: "bold"
+            }));
+
+            y += titleHeight;
+
+            [[null, "Todos"], ...options.map(option => [option, option])].forEach(([value, label], i) => {
+
+                const column = i % perRow;
+                const row = Math.floor(i / perRow);
+
+                chip(
+                    left + chipWidth / 2 + column * (chipWidth + gap),
+                    y + chipHeight / 2 + row * (chipHeight + gap),
+                    chipWidth, chipHeight, label,
+                    filters[field] === value,
+                    () => {
+                        filters[field] = filters[field] === value ? null : value;
+                        reopen();
+                    }
+                );
+            });
+
+            y += rowsOf(options.length) * (chipHeight + gap) + 10;
+        });
+
+        // ---- Producción (varios recursos a la vez) ----
+        popup.add(this.add.text(left, y, "PRODUCE (todos los marcados)", {
+            fontSize: "13px", color: "#facc15", fontStyle: "bold"
+        }));
+
+        y += titleHeight;
+
+        const resourceWidth = 96;
+        const resourceLeft = 800 - (RESOURCE_ICONS.length * (resourceWidth + gap) - gap) / 2;
+
+        RESOURCE_ICONS.forEach((key, index) => {
+
+            const x = resourceLeft + resourceWidth / 2 + index * (resourceWidth + gap);
+            const active = filters.resources.includes(index);
+
+            chip(x, y + 20, resourceWidth, 40, "", active, () => {
+
+                filters.resources = active
+                    ? filters.resources.filter(i => i !== index)
+                    : [...filters.resources, index];
+
+                reopen();
+            });
+
+            popup.add(
+                this.add.image(x, y + 20, key)
+                    .setDisplaySize(28, 28)
+                    .setAlpha(active ? 1 : 0.55)
+            );
+        });
+
+        // ---- Botones ----
+        const buttonsY = top + height - 40;
+
+        this.button(popup, 690, buttonsY, 200, 44, "LIMPIAR", () => {
+            filters.type = null;
+            filters.family = null;
+            filters.habitat = null;
+            filters.resources = [];
+            reopen();
+        });
+
+        this.button(popup, 910, buttonsY, 200, 44, "LISTO", close);
     }
 
     getTotals() {
@@ -696,6 +982,7 @@ export class DeckBuilderScene extends Phaser.Scene {
 
     // Dibuja las cartas del catálogo según los filtros (se llama solo al cambiarlos).
     renderCatalog() {
+        this.hideHoverCard("catalog");
 
         const scroll = this.catalogScroll;
         const { filters } = this;
@@ -707,8 +994,7 @@ export class DeckBuilderScene extends Phaser.Scene {
         const kind = isCreatures ? "creatures" : "utilities";
 
         const items = (isCreatures ? this.creatures : this.utilities)
-            .filter(card => filters.rarity === null || card.rarity === filters.rarity)
-            .filter(card => !filters.type || card.type === filters.type)
+            .filter(card => this.passesFilters(card))
             .sort((a, b) => b.rarity - a.rarity || a.name.localeCompare(b.name, "es"));
 
         const { x: viewX, y: viewY, width } = scroll.viewport;
@@ -746,12 +1032,25 @@ export class DeckBuilderScene extends Phaser.Scene {
                 }
 
                 if (pointer.rightButtonDown()) {
+                    this.hideHoverCard();
                     this.showCardPreview(item, "creature");
                     return;
                 }
 
                 this.addCard(kind, item);
             });
+
+            // Al pasar el cursor: la carta se ve más grande, centrada sobre su lugar.
+            card.on("pointerover", (pointer) => {
+
+                if (!scroll.viewport.contains(pointer.x, pointer.y)) {
+                    return;
+                }
+
+                this.showHoverCard(item, x, y + scroll.content.y, "catalog", card);
+            });
+
+            card.on("pointerout", () => this.hideHoverCard("catalog", card));
 
             // Copias que lleva el mazo.
             const badgeBackground = this.add.rectangle(x + 36, y + 62, 40, 22, 0x171923)
@@ -895,6 +1194,7 @@ export class DeckBuilderScene extends Phaser.Scene {
         const { x, y: top, width } = scroll.viewport;
 
         scroll.content.removeAll(true);
+        this.hideHoverCard("list");
 
         const entriesOf = (kind) => {
 
@@ -962,8 +1262,20 @@ export class DeckBuilderScene extends Phaser.Scene {
                     fontStyle: "bold"
                 }).setOrigin(1, 0.5);
 
-                background.on("pointerover", () => background.setFillStyle(0xffffff, 0.12));
-                background.on("pointerout", () => background.setFillStyle(0xffffff, 0.001));
+                background.on("pointerover", (pointer) => {
+
+                    background.setFillStyle(0xffffff, 0.12);
+
+                    // La carta aparece a la izquierda de la lista, a la altura de la fila.
+                    if (entry.item && scroll.viewport.contains(pointer.x, pointer.y)) {
+                        this.showHoverCard(entry.item, 955, centerY + scroll.content.y, "list", background);
+                    }
+                });
+
+                background.on("pointerout", () => {
+                    background.setFillStyle(0xffffff, 0.001);
+                    this.hideHoverCard("list", background);
+                });
 
                 background.on("pointerdown", (pointer) => {
 
@@ -972,6 +1284,8 @@ export class DeckBuilderScene extends Phaser.Scene {
                     }
 
                     if (pointer.rightButtonDown()) {
+
+                        this.hideHoverCard();
 
                         if (entry.item) {
                             this.showCardPreview(entry.item, "creature");
@@ -1015,6 +1329,22 @@ export class DeckBuilderScene extends Phaser.Scene {
         }));
 
         // Los ocho recursos; junto a los que ninguna criatura produce, un recuadro con "!".
+        // Cartas del mazo (con copias) que producen cada recurso.
+        const producers = RESOURCE_ICONS.map(() => 0);
+
+        for (const [name, copies] of Object.entries(this.draft.creatures)) {
+
+            const creature = this.allCreatures.find(card => card.name === name);
+
+            creature?.production?.forEach((amount, index) => {
+                if (Number(amount) > 0) {
+                    producers[index] += copies;
+                }
+            });
+        }
+
+        // Los ocho recursos: con producción, la cantidad de cartas que lo producen;
+        // sin ella, un recuadro con "!".
         RESOURCE_ICONS.forEach((key, index) => {
 
             const missing = missingResources.includes(index);
@@ -1028,6 +1358,13 @@ export class DeckBuilderScene extends Phaser.Scene {
             );
 
             if (!missing) {
+
+                layer.add(this.add.text(x + 34, y, `${producers[index]}`, {
+                    fontSize: "16px",
+                    color: "#ffffff",
+                    fontStyle: "bold"
+                }).setOrigin(0, 0.5));
+
                 return;
             }
 

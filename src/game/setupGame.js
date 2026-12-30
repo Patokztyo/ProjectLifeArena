@@ -1592,7 +1592,27 @@ function promoteProductionToBattlefield(gameState) {
     return { movedCreatures, auraEvents };
 }
 
+// Jugador que cierra la ronda (el último en jugar): desde su perspectiva el combate va de
+// izquierda a derecha. Alterna solo cada ronda, porque quien cierra una ronda abre la siguiente.
+export function combatLeader(gameState) {
+
+    const count = gameState.players.length;
+
+    return gameState.players[(gameState.roundFirstPlayerIndex + count - 1) % count];
+}
+
+// Posición en el orden de combate de la criatura en el espacio "slot" de "player" (menor = antes).
+// Se cuenta por carriles de izquierda a derecha según el líder. La fila del rival está en espejo:
+// su espacio s queda en el carril 2 - s. En un mismo carril pega antes la criatura del líder.
+export function combatOrder(gameState, player, slot) {
+
+    return player === combatLeader(gameState)
+        ? slot * 2
+        : (2 - slot) * 2 + 1;
+}
+
 // Calcula quién ataca a quién SIN modificar el estado del juego.
+// Los golpes salen ordenados según la dirección del combate (ver combatOrder).
 function planAttacks(gameState) {
 
     const [player1, player2] = gameState.players;
@@ -1610,10 +1630,11 @@ function planAttacks(gameState) {
         gameState.players.map(player => [player, calculatePlayerDamage(player)])
     );
 
-    const combatants = [
-        { attacker: player1, defender: player2 },
-        { attacker: player2, defender: player1 }
-    ];
+    // El líder (quien cerró la ronda) planea primero.
+    const leader = combatLeader(gameState);
+
+    const combatants = (leader === player1 ? [player1, player2] : [player2, player1])
+        .map(attacker => ({ attacker, defender: attacker === player1 ? player2 : player1 }));
 
     const projectedHealth = new Map();
 
@@ -1644,6 +1665,10 @@ function planAttacks(gameState) {
             if (!attackingCreature || !canAct(attackingCreature)) {
                 continue;
             }
+
+            // Todo lo que genere este atacante se etiqueta con su orden de combate.
+            const order = combatOrder(gameState, attacker, slot);
+            const add = (list, item) => list.push({ ...item, order });
 
             const attack = effectiveAttack(attackingCreature, attacker);
             const hunter = huntsCorners(attackingCreature, { owner: attacker });
@@ -1693,7 +1718,7 @@ function planAttacks(gameState) {
 
                         registerDamage(attackingCreature, counterDamage);
 
-                        counterattacks.push({
+                        add(counterattacks, {
                             defender: target,
                             defenderPlayer: defender.id,
                             target: attackingCreature,
@@ -1702,7 +1727,7 @@ function planAttacks(gameState) {
                             healthRemoved: counterRemoved
                         });
 
-                        hits.push({
+                        add(hits, {
                             source: target,
                             sourceOwner: defender,
                             victim: attackingCreature,
@@ -1733,7 +1758,7 @@ function planAttacks(gameState) {
                 );
             }
 
-            attacks.push({
+            add(attacks, {
                 attacker: attackingCreature,
                 attackerPlayer: attacker.id,
                 attackerSlot: slot,
@@ -1763,14 +1788,14 @@ function planAttacks(gameState) {
 
                     retaliationCount.set(defender, (retaliationCount.get(defender) || 0) + 1);
 
-                    retaliations.push({
+                    add(retaliations, {
                         defenderPlayer: defender.id,
                         target: attackingCreature,
                         targetPlayer: attacker.id,
                         damage: retaliation
                     });
 
-                    hits.push({
+                    add(hits, {
                         source: null,
                         sourceOwner: defender,
                         victim: attackingCreature,
@@ -1784,7 +1809,7 @@ function planAttacks(gameState) {
 
                 registerDamage(target, damage);
 
-                hits.push({
+                add(hits, {
                     source: attackingCreature,
                     sourceOwner: attacker,
                     victim: target,
@@ -1805,7 +1830,7 @@ function planAttacks(gameState) {
 
                     registerDamage(attackingCreature, reflected);
 
-                    reflections.push({
+                    add(reflections, {
                         defender: target,
                         defenderPlayer: defender.id,
                         target: attackingCreature,
@@ -1813,7 +1838,7 @@ function planAttacks(gameState) {
                         damage: reflected
                     });
 
-                    hits.push({
+                    add(hits, {
                         source: target,
                         sourceOwner: defender,
                         victim: attackingCreature,
@@ -1822,6 +1847,14 @@ function planAttacks(gameState) {
                 }
             }
         }
+    }
+
+    // Ordenar según la dirección del combate (el orden es estable: dentro de un mismo
+    // atacante se conserva la secuencia de golpe, contraataque y reflejo).
+    const byOrder = (a, b) => a.order - b.order;
+
+    for (const list of [attacks, hits, counterattacks, retaliations, reflections]) {
+        list.sort(byOrder);
     }
 
     return {
@@ -2227,69 +2260,60 @@ export function resolveBattlefieldCombat(gameState) {
         wearDamageTools(player, times, brokenTools);
     }
 
-    // Retirar criaturas derrotadas después de aplicar todo el daño.
+    // Retirar criaturas derrotadas después de aplicar todo el daño, en el orden del combate
+    // (carril de izquierda a derecha según el líder; Campo de Batalla antes que Producción).
     const defeatedCreatures = [];
+    const fallen = [];
 
     for (const player of gameState.players) {
+        for (const zoneName of ["battlefield", "productionZone"]) {
+            player[zoneName].forEach((creature, i) => {
 
-        const zones = [
-            {
-                name: "battlefield",
-                cards: player.battlefield
-            },
-            {
-                name: "productionZone",
-                cards: player.productionZone
-            }
-        ];
-
-        for (const zone of zones) {
-
-            for (let i = zone.cards.length - 1; i >= 0; i--) {
-
-                const creature = zone.cards[i];
-
-                if (
-                    creature &&
-                    creatureDamage.has(creature) &&
-                    creature.health <= 0
-                ) {
-
-                    // ¿Evita caer? Si el golpe final es de una criatura con el ID 106, no cuenta.
-                    const killingHit = findKillingHit(hits, creature, startHealth.get(creature));
-                    const pierced = Boolean(killingHit?.source) &&
-                        ignoresDefenses(killingHit.source, { owner: killingHit.sourceOwner });
-
-                    const saved = pierced ? [] : triggerAbilities(creature, "onWouldDie", { gameState, owner: player });
-
-                    if (saved.length > 0) {
-                        abilityEvents.push(...saved);
-                        continue;
-                    }
-
-                    // Daño que sobró (antes de que sendToGraveyard restaure su Salud).
-                    const overkill = Math.max(0, -Number(creature.health));
-
-                    // En el Campo de Batalla el espacio queda vacío,
-                    // sin recorrer a las demás criaturas.
-                    if (zone.name === "battlefield") {
-                        zone.cards[i] = null;
-                    } else {
-                        zone.cards[i] = null;
-                    }
-
-                    abilityEvents.push(...sendToGraveyard(player, creature, gameState, i));
-
-                    defeatedCreatures.push({
-                        playerId: player.id,
-                        creature,
-                        zone: zone.name,
-                        slot: i,
-                        overkill
-                    });
+                if (creature && creatureDamage.has(creature) && creature.health <= 0) {
+                    fallen.push({ player, zoneName, i, creature });
                 }
-            }
+            });
         }
+    }
+
+    fallen.sort((a, b) =>
+        combatOrder(gameState, a.player, a.i) - combatOrder(gameState, b.player, b.i) ||
+        (a.zoneName === b.zoneName ? 0 : a.zoneName === "battlefield" ? -1 : 1)
+    );
+
+    for (const { player, zoneName, i, creature } of fallen) {
+
+        // Una caída anterior pudo curarla (aura, "al retirarse"...) o ya no estar ahí.
+        if (player[zoneName][i] !== creature || creature.health > 0) {
+            continue;
+        }
+
+        // ¿Evita caer? Si el golpe final es de una criatura con el ID 106, no cuenta.
+        const killingHit = findKillingHit(hits, creature, startHealth.get(creature));
+        const pierced = Boolean(killingHit?.source) &&
+            ignoresDefenses(killingHit.source, { owner: killingHit.sourceOwner });
+
+        const saved = pierced ? [] : triggerAbilities(creature, "onWouldDie", { gameState, owner: player });
+
+        if (saved.length > 0) {
+            abilityEvents.push(...saved);
+            continue;
+        }
+
+        // Daño que sobró (antes de que sendToGraveyard restaure su Salud).
+        const overkill = Math.max(0, -Number(creature.health));
+
+        player[zoneName][i] = null;
+
+        abilityEvents.push(...sendToGraveyard(player, creature, gameState, i));
+
+        defeatedCreatures.push({
+            playerId: player.id,
+            creature,
+            zone: zoneName,
+            slot: i,
+            overkill
+        });
     }
 
     // Habilidades "al derrotar": se resuelven cuando ya se retiró a todas las derrotadas.
@@ -2964,6 +2988,23 @@ export function endPlayerTurn(gameState) {
         gameOver: false,
         winner: null
     };
+}
+
+// Rendirse: quien tiene el turno cede la victoria al otro jugador.
+export function surrender(gameState) {
+
+    if (gameState.gameOver) {
+        return { success: false, message: "La partida ya terminó." };
+    }
+
+    const loser = gameState.currentPlayer;
+    const winner = gameState.players.find(player => player !== loser) ?? null;
+
+    gameState.gameOver = true;
+    gameState.gameOverReason = "surrender";
+    gameState.winner = winner;
+
+    return { success: true, gameOver: true, winner, loser };
 }
 
 // El Combustible no es un recurso: al fabricarlo sube player.gasoline (la barra).

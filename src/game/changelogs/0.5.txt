@@ -1,7 +1,14 @@
 ===NUEVA FUNCIÓN: CREADOR DE MAZOS===
+
 Permite crear, editar y compartir hasta 5 mazos por usuario.
 
+===NUEVA MECÁNICA: ADRENALINA===
+
+Las criaturas pueden conseguir Adrenalina por diversos medios para habilitar estrategias nuevas.
+Por defecto la Adrenalina causa daño cuando la criatura se debilita equivalente al valor acumulado.
+
 ===NUEVAS CARTAS===
+
 Criaturas:
 Deinosuchus - Épica
 Sivatherium - Rara
@@ -37,12 +44,17 @@ Consumibles:
 Brebaje Energético - Rara
 
 ===CAMBIOS GENERALES===
+
 -Añadida la selección de mazo en modo Local.
 -Eliminados los mazos pre fabricados.
 -Cambiados los nombres de Arctodus (Oso) y Dire Wolf.
+-Añadida la opción de leer Notas de Parche de versiones anteriores. o/
 
 Jugabilidad y Combate
+-Añadido un indicador del hábitat de las cartas de criatura con su respectiva inmunidad a problemas de estado.
 -Añadido un indicador de cuantas cartas faltan por perder para que el jugador pierda salud.
+-Añadido un indicador visual de la dirección en la que se ejecutará el orden del combate.
+-Ahora la dirección del orden del combate cambia entre rondas.
 -Añadido un indicador visual de cuando una habilidad de usos limitados ya se gastó.
 -Ahora se otorga Combustible a los jugadores cada 3 rondas de partida.
 -Ahora los terrenos no pueden ser reemplazados por otro si este es de menor o igual rareza que el activo.
@@ -55,6 +67,7 @@ Rotación de cartas
 -Vuelven: Gallimimus y Plesiosaurus.
 
 ===CAMBIOS DE BALANCE===
+
 Veneno
 -El daño de veneno aumenta en base a la rareza de la carta afectada.
 
@@ -158,7 +171,14 @@ Parasaurolophus
 
 Utahraptor
 -Habilidad: Al derrotar a un objetivo produce 2 [Carne] > Al derrotar a un objetivo produce 2 [Carne] y 1 [Piel].
+-Ataque 2 > 3.
+-Inconsciencia 10 > 15.
 -Producción de Carne 1 > 2.
+
+Pegomastax
+-Rareza Poco Común > Común.
+-Ataque 2 > 1.
+-Producción de Huevos 0 > 1.
 
 Pachycephalosaurus
 -Producción de Piedra 1 > 2.
@@ -203,6 +223,7 @@ Rifle Largo
 -Inconsciencia aplicada 20 > 30.
 
 ===CORRECIÓN DE ERRORES===
+
 General
 -El beneficio de la carta común gratis ya no se pierde al colocar cartas por otro medio.
 -Los problemas de estado ya no se pierden cuando las cartas son movidas por medio de habilidades.

@@ -8,7 +8,7 @@
 import {
     startTaming, continueTaming, placeTamedCreature, placeFirstCreature, placeTerrain,
     craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility,
-    useGrinder, resolveDevour, resolveSearch
+    useGrinder, resolveDevour, resolveSearch, surrender
 } from "./setupGame.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
@@ -94,6 +94,10 @@ export function applyAction(gameState, action) {
 
         case "search":
             result = resolveSearch(gameState, action.indexes ?? []);
+            break;
+
+        case "surrender":
+            result = surrender(gameState);
             break;
 
         case "endTurn": {

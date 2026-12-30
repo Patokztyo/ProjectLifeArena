@@ -42,6 +42,13 @@ export function isImmuneTo(creature, status) {
     return STATUS_RULES[status]?.immuneHabitats.includes(creature.habitat) ?? false;
 }
 
+// Estado al que un hábitat da inmunidad ("burn", "poison"...), o null si no da ninguna.
+export function habitatImmunity(habitat) {
+    return Object.keys(STATUS_RULES).find(
+        status => STATUS_RULES[status].immuneHabitats.includes(habitat)
+    ) ?? null;
+}
+
 // ---------- Aplicar y quitar ----------
 
 function statusEvent(action, status, creature, owner, extra = {}) {

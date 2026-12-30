@@ -31,6 +31,7 @@ Herramientas
 
 ===CAMBIOS GENERALES===
 
+-Añadida la sección de Notas de Parche. o/
 -Cambiados los nombres de Rex y Pachy por Tyrannosaurus Rex y Pachycephalosaurus.
 -Compsognathus, Gallimimus, Megalodon, Diplodocus y Plesiosaurus fuera de la rotación de cartas, rebalance en camino.
 -Combustible y Lanza Compuesta se incorporan al Menú de Fabricación.

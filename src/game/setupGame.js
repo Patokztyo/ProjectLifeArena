@@ -18,7 +18,7 @@ import {
     boostCreature, ignoresDefenses, huntsCorners, getDamageTakenFlat
 } from "./abilities";
 import { runUtilityEffects, utilityNeedsTarget, utilityBlocked } from "./utilities/utilityLogic.js";
-import { isStunned, isFrozen, canAct, clearStatuses, advanceStatuses } from "./statusEffects";
+import { isStunned, isFrozen, canAct, hasStatus, clearStatuses, advanceStatuses } from "./statusEffects";
 import { random, setSeed } from "./random.js";
 import { clearCounters, takeDeathCounters } from "./combatComplements.js";
 
@@ -993,6 +993,10 @@ export function resolveDevour(gameState, handIndex = null) {
 
     for (const key of ["attack", "health"]) {
         const amount = Number(stats?.[key]) || 0;
+
+        if (key === "health" && amount > 0 && hasStatus(carrier, "bleed")) {
+            continue;   // Sangrado: no puede ganar Salud
+        }
 
         if (amount) {
             carrier[key] = Number(carrier[key]) + amount;
@@ -2627,6 +2631,8 @@ function resolveStatusEffects(gameState, { frozenAtPlan = new Set(), creatureDam
     const abilityEvents = [];
     const defeatedCreatures = [];
 
+    const bleedEnded = new Set();
+
     for (const player of gameState.players) {
         for (const creature of boardCreatures(player)) {
 
@@ -2634,8 +2640,19 @@ function resolveStatusEffects(gameState, { frozenAtPlan = new Set(), creatureDam
             const thawedByCombat =
                 frozenAtPlan.has(creature) && (creatureDamage.get(creature) ?? 0) > 0;
 
-            statusEvents.push(...advanceStatuses(creature, player, { thawedByCombat }));
+            const events = advanceStatuses(creature, player, { thawedByCombat });
+
+            statusEvents.push(...events);
+
+            if (events.some(event => event.action === "remove" && event.status === "bleed")) {
+                bleedEnded.add(player);
+            }
         }
+    }
+
+    // Sin Sangrado, las auras de Salud que se quedaron pendientes se aplican.
+    for (const player of bleedEnded) {
+        abilityEvents.push(...refreshAuras(player));
     }
 
     // Retirar las que se quedaron sin Salud.

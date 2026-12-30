@@ -45,6 +45,7 @@ const TERRAIN_Y = 450;
 // Imagen y color de cada estado alterado.
 const STATUS_VISUALS = {
     burn:   { image: "Quemadura",    label: "Quemadura", color: "#ff8a3d" },
+    bleed:  { image: "Sangrado",     label: "Sangrado",  color: "#dc2626" },
     poison: { image: "Veneno",       label: "Veneno",    color: "#a3e635" },
     stun:   { image: "Aturdimiento", label: "Aturdido",  color: "#facc15" },
     freeze: { image: "Congelación",  label: "Congelado", color: "#7dd3fc" }
@@ -6722,7 +6723,7 @@ export class GameScene extends Phaser.Scene {
                 .map(key => ({
                     image: STATUS_VISUALS[key].image,
                     value: statuses[key],
-                    showValue: key === "burn" || key === "poison"
+                    showValue: key === "burn" || key === "poison" || key === "bleed"
                 })),
             ...Object.keys(COUNTER_VISUALS)
                 .filter(key => counters?.[key] > 0)
@@ -6791,7 +6792,7 @@ export class GameScene extends Phaser.Scene {
 
         const immune = event.action === "immune";
         const cured = event.action === "cure";
-        const hasValue = !immune && !cured && (event.status === "burn" || event.status === "poison");
+        const hasValue = !immune && !cured && (event.status === "burn" || event.status === "poison" || event.status === "bleed");
 
         const label = immune
             ? "INMUNE"

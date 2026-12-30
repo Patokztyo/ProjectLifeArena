@@ -1,9 +1,9 @@
 import { UTILITY_EFFECTS } from "./utilityAbilities.js";
-import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions, hasAbilityTemplate } from "../abilities.js";
+import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions, hasAbilityTemplate, refreshAuras } from "../abilities.js";
 import { removeStatus } from "../statusEffects.js";
 
 const BOARD_ZONES = ["battlefield", "productionZone"];
-const STATUSES = ["burn", "poison", "stun", "freeze"];
+const STATUSES = ["burn", "poison", "bleed", "stun", "freeze"];
 
 // Texto sin acentos ni mayúsculas, para comparar con el CSV.
 const normalize = text => String(text ?? "")
@@ -96,12 +96,18 @@ const UTILITY_TEMPLATES = {
     // +X Salud (permanente, como otras mejoras de la carta).
     gainHealth({ gameState, owner }, params) {
 
-        return selectTargets(gameState, owner, params).map(target => {
+        const events = [];
+
+        for (const target of selectTargets(gameState, owner, params)) {
 
             const changes = boostCreature(target.creature, { health: params.amount });
 
-            return statsEvent(target, changes);
-        });
+            if (Object.keys(changes).length > 0) {
+                events.push(statsEvent(target, changes));
+            }
+        }
+
+        return events;
     },
 
     // -X Salud. Si llega a 0, la resuelve quien la llama (removeDefeatedCreatures).
@@ -155,6 +161,7 @@ const UTILITY_TEMPLATES = {
     cureStatuses({ gameState, owner }, params) {
 
         const events = [];
+        const refresh = new Set();
 
         for (const target of selectTargets(gameState, owner, params)) {
             for (const status of STATUSES) {
@@ -163,8 +170,17 @@ const UTILITY_TEMPLATES = {
 
                 if (event) {
                     events.push({ ...event, action: "cure", trigger: "utility" });
+
+                    if (status === "bleed") {
+                        refresh.add(target.owner);
+                    }
                 }
             }
+        }
+
+        // Sin Sangrado, las auras de Salud pendientes se aplican.
+        for (const player of refresh) {
+            events.push(...refreshAuras(player));
         }
 
         return events;

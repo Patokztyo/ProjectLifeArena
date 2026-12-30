@@ -237,6 +237,11 @@ function healthPerRoundTemplate() {
                 return null;
             }
 
+            // Sangrado: la Salud por ronda solo se bloquea si es positiva.
+            if (params.amount > 0 && hasStatus(creature, "bleed")) {
+                return null;
+            }
+
             creature.health = Number(creature.health) + params.amount;
 
             return {
@@ -490,12 +495,13 @@ function copyBoostOnEnterTemplate() {
             const boost = (target, times) => {
 
                 const changes = {};
+                const bleeding = hasStatus(target, "bleed");
 
                 for (const stat of ["attack", "health"]) {
 
                     const amount = (params[stat] ?? 0) * times;
 
-                    if (!amount) {
+                    if (!amount || (stat === "health" && bleeding)) {
                         continue;
                     }
 
@@ -504,13 +510,15 @@ function copyBoostOnEnterTemplate() {
                     changes[stat] = amount;
                 }
 
-                events.push({
-                    type: "stats",
-                    trigger: "onEnterBoard",
-                    playerId: owner.id,
-                    creature: target,
-                    changes
-                });
+                if (Object.keys(changes).length > 0) {
+                    events.push({
+                        type: "stats",
+                        trigger: "onEnterBoard",
+                        playerId: owner.id,
+                        creature: target,
+                        changes
+                    });
+                }
 
                 // Contadores (Adrenalina): params.counters = { adrenaline: 4 }, también por copia.
                 for (const [counter, perCopy] of Object.entries(params.counters ?? {})) {
@@ -619,6 +627,11 @@ export function boostCreature(target, stats, temporary = false) {
         const amount = stats[stat] ?? 0;
 
         if (!amount) {
+            continue;
+        }
+
+        // Sangrado: no puede aumentar su Salud (permanente ni temporal).
+        if (stat === "health" && amount > 0 && hasStatus(target, "bleed")) {
             continue;
         }
 
@@ -1448,6 +1461,10 @@ function healthFromDamageTemplate() {
 
             const changes = boostCreature(creature, { health: amount });
 
+            if (Object.keys(changes).length === 0) {
+                return null;   // Sangrado: no puede ganar Salud
+            }
+
             return {
                 type: "stats",
                 trigger: "onHit",
@@ -1977,6 +1994,10 @@ function healthOnCombatStartTemplate() {
 
             if (amount > 0) {
                 changes = boostCreature(creature, { health: amount });
+
+                if (Object.keys(changes).length === 0) {
+                    return null;   // Sangrado: no puede ganar Salud
+                }
             } else {
                 creature.health = Number(creature.health) + amount;
                 changes = { health: amount };
@@ -2029,7 +2050,7 @@ function creatureStatusImmunityTemplate() {
 
         grantsCreatureStatusImmunity({ creature, owner, status }, params) {
 
-            const statuses = params.statuses ?? ["burn", "poison", "stun", "freeze"];
+            const statuses = params.statuses ?? ["burn", "poison", "bleed", "stun", "freeze"];
 
             return statuses.includes(status) && carrierMet(params.condition, { creature, owner });
         }
@@ -2751,6 +2772,12 @@ export function refreshAuras(owner, cause = null) {
         // Lo que debería tener según las criaturas que hay ahora en el tablero.
         const desired = { attack: 0, health: 0 };
 
+        // Sangrado: el aura no puede subirle la Salud (sí quitársela). Cuando se cura,
+        // el siguiente refreshAuras le da lo que le faltó.
+        if (hasStatus(target, "bleed") && desired.health > getBonuses(target).aura.health) {
+            desired.health = getBonuses(target).aura.health;
+        }
+
         for (const source of board) {
             const bonus = getAuraBonus(source, target, owner);
             desired.attack += bonus.attack;
@@ -2817,8 +2844,13 @@ export function refreshAuras(owner, cause = null) {
 export const getAttackBonus = (creature, ctx) =>
     sumPassiveHook(creature, "modifyAttack", ctx);
 
-export const getHealthBonus = (creature, ctx) =>
-    sumPassiveHook(creature, "modifyHealth", ctx);
+export const getHealthBonus = (creature, ctx) => {
+
+    const bonus = sumPassiveHook(creature, "modifyHealth", ctx);
+
+    // Sangrado: los bonos positivos no cuentan.
+    return hasStatus(creature, "bleed") ? Math.min(0, bonus) : bonus;
+};
 
 export const getProductionBonus = (creature, ctx) =>
     sumPassiveHook(creature, "modifyProduction", ctx);

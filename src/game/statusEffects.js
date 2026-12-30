@@ -13,13 +13,14 @@
 
 export const STATUS_RULES = {
     burn:   { label: "Quemadura",    immuneHabitats: ["Desierto", "Océano"] },
+    bleed:  { label: "Sangrado",     immuneHabitats: ["Montaña", "Playa"] },
     poison: { label: "Veneno",       immuneHabitats: ["Pantano", "Jungla"] },
     stun:   { label: "Aturdimiento", immuneHabitats: ["Río", "Secuoyas"] },
     freeze: { label: "Congelación",  immuneHabitats: ["Tundra", "Glaciar"] }
 };
 
 export function getStatuses(creature) {
-    creature.statuses ??= { burn: 0, poison: 0, stun: 0, freeze: false };
+    creature.statuses ??= { burn: 0, poison: 0, bleed: 0, stun: 0, freeze: false };
     return creature.statuses;
 }
 
@@ -33,6 +34,7 @@ export function clearStatuses(creature) {
 export const hasStatus = (creature, status) => Boolean(creature.statuses?.[status]);
 export const isStunned = (creature) => hasStatus(creature, "stun");
 export const isFrozen  = (creature) => hasStatus(creature, "freeze");
+export const isBleeding = (creature) => hasStatus(creature, "bleed");
 
 // Atacar y defenderse (contraataque, daño devuelto) exige no estar
 // aturdida ni congelada. Producir recursos solo lo bloquea el aturdimiento.
@@ -83,7 +85,7 @@ export function applyStatus(creature, status, amount = 1, { owner = null, source
 
     const statuses = getStatuses(creature);
 
-    if (status === "burn" || status === "poison") {
+    if (status === "burn" || status === "poison" || status === "bleed") {
 
         const value = Math.floor(Number(amount));
 
@@ -92,7 +94,7 @@ export function applyStatus(creature, status, amount = 1, { owner = null, source
         }
 
         // Aplicarlo otra vez suma al contador.
-        statuses[status] += value;
+        statuses[status] = (statuses[status] || 0) + value;
 
         return statusEvent("apply", status, creature, owner, { amount: value, total: statuses[status], ...extra });
     }
@@ -151,7 +153,7 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false } = {}
         events.push(statusEvent("remove", "burn", creature, owner, { amount: 0 }));
     }
 
-    // Veneno: 1 de daño por ronda; se va al llegar a 0.
+    // Veneno: hasta 3 + valor de rareza como daño por ronda; se va al llegar a 0.
     if (statuses.poison > 0) {
 
 
@@ -173,6 +175,20 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false } = {}
 
         if (statuses.poison === 0) {
             events.push(statusEvent("remove", "poison", creature, owner, { amount: 0 }));
+        }
+    }
+
+    // Sangrado: siempre 1 de daño por ronda; el contador baja 1 y se va al llegar a 0.
+    if (statuses.bleed > 0) {
+
+        creature.health = Number(creature.health) - 1;
+        statuses.bleed -= 1;
+        tookDamage = true;
+
+        events.push(statusEvent("tick", "bleed", creature, owner, { amount: 1, remaining: statuses.bleed }));
+
+        if (statuses.bleed === 0) {
+            events.push(statusEvent("remove", "bleed", creature, owner, { amount: 0 }));
         }
     }
 

@@ -1,6 +1,6 @@
 Pendientes
 -Recalcular el combate tras efectuar la acción e cada carril.
--Probar funcionalidad del Mosasaurus.
+-Probar Rhyniognatha.
 
 Roadmap
 -Jugar contra CPU.

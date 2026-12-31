@@ -112,7 +112,7 @@ Dolichoneura,0,0,2,1,10,Invertebrado,Aéreo,Pradera,,,1,,,1,,,Al debilitarse [In
 Acrocanthosaurus,4,1,8,6,140,Dinosaurio,Terrestre,Pradera,,,3,2,,,3,,Al recibir [Daño] aumenta +3 [Adrenalina]. Antes del combate convierte su [Adrenalina] en [Armadura]. Al terminar el combate convierte su [Armadura] en [Ataque].,110
 Hatzegopteryx,4,1,8,8,140,Reptil,Aéreo,Montaña,3,3,,,,,,3,Al golpear divide el [Daño] infligido entre el objetivo y la siguiente carta del carril o jugador rival. Al terminar el combate aumenta +2 [Ataque].,111
 Livyatan,4,1,11,5,140,Mamífero,Acuático,Océano,,,2,,3,,4,,Al ser golpeado aumenta +2 [Sangrado]. El [Sangrado] aumenta su salud en lugar de restarle. Al tener [Megalodon] como rival aumenta +4 [Salud] y [Ataque].,112
-Archelon,2,2,5,2,60,Reptil,Acuático,Océano,,,,,,1,1,3,Al estar en [Zona de Producción] aumenta +2 [Adrenalina] y +1 [Armadura] al aliado en [Campo de Batalla] de su carril.,113
+Archelon,3,2,8,3,95,Reptil,Acuático,Océano,,,,,,2,2,2,Al estar en [Zona de Producción] aumenta +2 [Adrenalina] y +2 [Armadura] al aliado en [Campo de Batalla] de su carril.,113
 Listridon,1,2,4,3,35,Mamífero,Terrestre,Playa,,,2,,,2,,,Al debilitarse aplica 3 [Quemadura] a su agresor.,114
 Callichimaera,2,3,5,3,55,Invertebrado,Acuático,Playa,,,,,,,,,Permite [Transformarse] en cualquier carta del tablero de menor o igual [Rareza].,115
 Lutra Affinis,0,1,3,1,10,Mamífero,Acuático,Río,,1,,,,,1,,Cuando el jugador fabrica [Munición] le otorga 1 adicional.,116
@@ -120,3 +120,5 @@ Acrophyseter,3,1,5,6,50,Mamífero,Acuático,Océano,,,3,,2,,2,,Aumenta +2  [Salu
 Basilosaurus,3,1,6,6,75,Mamífero,Acuático,Océano,,,2,,3,,,,Al estar en el tablero aumenta +3 [Salud] y +2 [Ataque] a los [Kentriodones] aliados.,118
 Saurichthys,2,1,4,6,55,Pez,Acuático,Río,,,3,1,,,,,"Antes de atacar remueve la [Armadura] del objetivo y la convierte en [Ataque] para esta carta, si esto ocurre aplica 4 [Sangrado] al objetivo al golpearlo.",119
 Sunfish,1,0,5,1,35,Pez,Acuático,Océano,,,,,,2,,,Antes de producir aumenta +2 en producción de un recurso aleatorio.,120
+Rhyniognatha,2,3,4,3,60,Invertebrado,Terrestre,Secuoyas,1,1,1,,,,,,Cuando un aliado es debilitado consume 1 [Huevo] para [Transformarse] en [Rhyniognatha Desarrollada].,121
+Rhyniognatha Desarrollada,3,3,6,3,90,Invertebrado,Aéreo,Secuoyas,,,,,1,1,1,1,"Al [Transformarse] en esta carta aumenta +2 [Salud] y +3 [Armadura]. Al debilitarse un aliado consume 2 [Huevos] para [Invocar] una [Rhyniognatha] en ese espacio, una vez por ronda.",122

@@ -27,6 +27,9 @@ const VALIDATORS = {
     recover: a => Array.isArray(a.indexes) && a.indexes.length <= 3 &&
         a.indexes.every(i => Number.isInteger(i) && i >= 0 && i < 500),
     grind: a => ["wood", "stone", "hide"].includes(a.resource),
+    grindSacrifice: a => Boolean(a.target) &&
+        ["battlefield", "productionZone"].includes(a.target.zone) &&
+        Number.isInteger(a.target.slot),
     move: a => isPlace(a.from) && isPlace(a.to),
     surrender: () => true,
     endTurn: () => true

@@ -2003,6 +2003,139 @@ function transformTemplate(trigger) {
     };
 }
 
+// Paga un costo de recursos y devuelve los eventos (gasto + reacciones de las aliadas), o null si no alcanza.
+function payCost(owner, creature, cost, trigger) {
+
+    if (!spendResources(owner, cost)) {
+        return null;
+    }
+
+    const events = [{
+        type: "spend",
+        trigger,
+        playerId: owner.id,
+        creature,
+        source: creature,
+        spent: Object.entries(cost).map(([resource, amount]) => ({ resource, amount }))
+    }];
+
+    for (const ally of [...owner.battlefield, ...owner.productionZone]) {
+
+        if (!ally || ally === creature || Number(ally.health) <= 0) {
+            continue;
+        }
+
+        events.push(
+            ...triggerAbilities(ally, "onAllySpend", { owner, spender: creature, spent: cost })
+                .map(event => ({ ...event, trigger, source: creature }))
+        );
+    }
+
+    return events;
+}
+
+// EVENTO (ID 121): al debilitarse una aliada, paga un costo y se transforma.
+// params: { into, cost? }
+function transformOnAllyDeathTemplate() {
+    return {
+        trigger: "onAllyDeath",
+
+        run(ctx, params) {
+
+            const { gameState, owner, creature, fallen } = ctx;
+
+            if (!gameState || !fallen || Number(creature.health) <= 0 || !canAct(creature)) {
+                return null;
+            }
+
+            const form = gameState.creatures.find(card => card.name === params.into);
+
+            if (!form) {
+                console.warn(`transform: no existe la criatura "${params.into}" en el CSV.`);
+                return null;
+            }
+
+            const events = [];
+
+            if (params.cost) {
+
+                const paid = payCost(owner, creature, params.cost, "onAllyDeath");
+
+                if (!paid) {
+                    return null;
+                }
+
+                events.push(...paid);
+            }
+
+            events.push(...transformWithEvents(gameState, creature, form, "onAllyDeath"));
+
+            return events;
+        }
+    };
+}
+
+// EVENTO (ID 122): al debilitarse una aliada, paga un costo e invoca una criatura fantasma
+// en el espacio de la caída (si sigue libre). params: { creature, cost?, oncePerRound? }
+function summonOnAllyDeathTemplate() {
+    return {
+        trigger: "onAllyDeath",
+
+        run(ctx, params) {
+
+            const { gameState, owner, creature, fallen, summonCreature, deathZone, deathSlot } = ctx;
+
+            if (!summonCreature || !gameState || !fallen || Number(creature.health) <= 0 || !canAct(creature)) {
+                return null;
+            }
+
+            if (params.oncePerRound && creature.allySummonUsed) {
+                return null;
+            }
+
+            if (!gameState.creatures.some(card => card.name === params.creature)) {
+                console.warn(`summon: no existe la criatura "${params.creature}" en el CSV.`);
+                return null;
+            }
+
+            const zone = deathZone ?? "battlefield";
+
+            // Solo en el espacio donde cayó, y solo si sigue libre
+            // (la 104 ya pudo ocuparlo, o una carta devorada espera entrar ahí).
+            if (!Number.isInteger(deathSlot) || deathSlot < 0 || owner[zone]?.[deathSlot]) {
+                return null;
+            }
+
+            if (owner.successions?.some(entry => entry.zone === zone && entry.slot === deathSlot)) {
+                return null;
+            }
+
+            const events = [];
+
+            if (params.cost) {
+
+                const paid = payCost(owner, creature, params.cost, "onAllyDeath");
+
+                if (!paid) {
+                    return null;
+                }
+
+                events.push(...paid);
+            }
+
+            creature.allySummonUsed = true;
+
+            events.push(
+                ...summonCreature(params.creature, deathSlot, zone).map(event =>
+                    event.type === "summon" ? { ...event, trigger: "onAllyDeath", source: creature } : event
+                )
+            );
+
+            return events;
+        }
+    };
+}
+
 // AURA PROPIA (ID 81 y 82): solo mientras la carta esté Transformada.
 // La bandera "transformed" la pone transformCreature y se quita al ir al Cementerio.
 // params: { attack?, health? }
@@ -2033,13 +2166,21 @@ function boostOnTransformTemplate() {
                 return null;
             }
 
+            const events = [];
             const changes = boostCreature(creature, { attack: params.attack, health: params.health });
 
-            if (Object.keys(changes).length === 0) {
-                return null;
+            if (Object.keys(changes).length > 0) {
+                events.push({ type: "stats", playerId: owner.id, creature, changes });
             }
 
-            return { type: "stats", playerId: owner.id, creature, changes };
+            // Contadores (Armadura, Adrenalina): params.counters = { armor: 3 }
+            for (const [counter, amount] of Object.entries(params.counters ?? {})) {
+                events.push(
+                    ...(changeCounterWithReactions(owner, creature, counter, amount, creature, "onTransformed") ?? [])
+                );
+            }
+
+            return events.length > 0 ? events : null;
         }
     };
 }
@@ -2644,6 +2785,7 @@ function damageTakenFlatTemplate() {
 // Para una habilidad nueva de usos limitados, añade aquí su plantilla.
 const EXHAUSTED_CHECKS = {
     preventDeath: creature => Boolean(creature.deathPrevented),
+    summonOnAllyDeath: creature => Boolean(creature.allySummonUsed),
 };
 
 // ¿Todas las habilidades limitadas de la carta ya se gastaron? (false si no tiene ninguna)
@@ -2847,6 +2989,8 @@ const TEMPLATES = {
     boostOnAnyTransform: costBoostTemplate("onAnyTransform"),
     armorToAttackBeforeAttack: armorToAttackTemplate(),
     randomProductionBoost:     randomProductionBoostTemplate("onProductionStart"),
+    transformOnAllyDeath: transformOnAllyDeathTemplate(),
+    summonOnAllyDeath:    summonOnAllyDeathTemplate(),
 };
 
 // ---------------------------------------------------------
@@ -3032,7 +3176,7 @@ const CREATURE_ABILITIES = {
         { template: "bleedHeals", params: {} },
         { template: "rivalAura", params: { rival: "Megalodon", attack: 4, health: 4 } }
   ],
-  113: [{ template: "counterOnLaneAlly", params: { counters: { adrenaline: 2, armor: 1 }, zone: "productionZone" } }],
+  113: [{ template: "counterOnLaneAlly", params: { counters: { adrenaline: 2, armor: 2 }, zone: "productionZone" } }],
   114: [{ template: "statusOnKilledBy", params: { status: "burn", amount: 3 } }],
   115: [{ template: "transformIntoBoard", params: {} }],
   116: [{ template: "ammoCraftBonus", params: { amount: 1 } }],
@@ -3043,6 +3187,11 @@ const CREATURE_ABILITIES = {
         { template: "statusOnHit", params: { status: "bleed", amount: 4, condition: "armorConverted" } }
   ],
   120: [{ template: "randomProductionBoost", params: { amount: 2 } }],
+  121: [{ template: "transformOnAllyDeath", params: { into: "Rhyniognatha Desarrollada", cost: { egg: 1 } } }],
+  122: [
+        { template: "boostOnTransform", params: { health: 2, counters: { armor: 3 } } },
+        { template: "summonOnAllyDeath", params: { creature: "Rhyniognatha", cost: { egg: 2 }, oncePerRound: true } }
+  ],
 
   //Ejemplos de Status
   //  99: [{ template: "statusOnHit", params: { status: "burn", amount: 3 } }],   // "Aplica 3 Quemadura al objetivo"

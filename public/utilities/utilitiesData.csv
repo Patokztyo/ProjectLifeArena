@@ -25,8 +25,8 @@ Temporada de Caza,2,Evento,,3,Criaturas de manada aumentan +2 [Salud] y +3 [Ataq
 Jurásico,2,Terreno,3,3,[Dinosaurios] y [Reptiles] obtienen inmunidad a los [Problemas de Estado].,23
 Boleadoras,1,Consumible,,2,Aplica [Aturdimiento] a una carta.,24
 Panspermia,4,Evento,,5,"Selecciona 3 cartas del [Cementerio] y ponlas en tu [Mazo], luego rebaraja.",25
-Partenogénesis,3,Evento,,4,[Invoca] copias de las cartas de [Zona de Producción] en el [Campo de Batalla].,26
+Partenogénesis,4,Evento,,5,[Invoca] copias de las cartas de [Zona de Producción] en el [Campo de Batalla].,26
 Bioluminiscencia,2,Evento,,3,Otorga 3 [Adrenalina] a todas tus cartas.,27
 Pérmico,2,Terreno,3,3,[Reptiles] y [Sinápsidos] aumentan +2 [Ataque] y +1 [Armadura].,28
-Paleoceno,3,Terreno,3,4,[Mamíferos] aumentan +2 [Ataque] y +3 [Adrenalina].,29
+Paleoceno,2,Terreno,3,3,[Mamíferos] aumentan +2 [Ataque] y +3 [Adrenalina].,29
 Explosión del Cámbrico,1,Evento,,2,[Invertebrados] obtienen 3 [Armadura].,30

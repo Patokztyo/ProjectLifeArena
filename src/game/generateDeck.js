@@ -97,7 +97,8 @@ export const BANNED_CREATURES = new Set([
     "Anomalocaris Desarrollado",
     "Cretotrigona Obrera",
     "Diplodocus",
-    "Kentrosaurus"
+    "Kentrosaurus",
+    "Castoroides"
 ]);
 
 // Utilidades que NO pueden aparecer en un mazo procedural (por nombre)

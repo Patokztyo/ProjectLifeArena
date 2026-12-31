@@ -8,7 +8,7 @@
 import {
     startTaming, continueTaming, placeTamedCreature, placeFirstCreature, placeTerrain,
     craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility,
-    useGrinder, resolveDevour, resolveSearch, resolveRecover, surrender
+    useGrinder, resolveDevour, resolveSearch, resolveRecover, surrender, sacrificeToGrinder
 } from "./setupGame.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
@@ -65,6 +65,10 @@ export function applyAction(gameState, action) {
             result = sacrificeAlly(gameState, carrier, target);
             break;
         }
+
+        case "grindSacrifice":
+            result = sacrificeToGrinder(gameState, action.target);
+            break;
 
         case "move":
             result = moveCreature(gameState, action.from, action.to);
@@ -155,6 +159,7 @@ export function stateSummary(gameState) {
             moved: player.hasMovedCreature,
             activeUsed: player.activeUsed ?? {},
             grinderUsed: Boolean(player.grinderUsed),
+            grinderSacrificeUsed: Boolean(player.grinderSacrificeUsed),
         }))
     };
 }

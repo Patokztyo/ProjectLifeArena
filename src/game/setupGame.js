@@ -112,6 +112,7 @@ export function startTurn(player, shouldDrawCard = true) {
 
     // La habilidad 12 se puede usar una vez por turno
     player.sacrificeUsed = false;
+    player.grinderSacrificeUsed = false;
     player.hasMovedCreature = false;
     // Las habilidades activas 4 y 68 también se usan una vez por turno
     player.activeUsed = {};
@@ -3050,6 +3051,7 @@ function resolveRoundEndEffects(gameState) {
     for (const player of gameState.players) {
         for (const creature of boardCreatures(player)) {
             creature.roundsInZone = (creature.roundsInZone ?? 0) + 1;
+            creature.allySummonUsed = false;   // ID 122: vuelve a estar disponible
         }
     }
 
@@ -3432,6 +3434,49 @@ export function useGrinder(gameState, resource) {
     };
 }
 
+// Picadora: enviar una criatura propia del tablero al Cementerio (una vez por turno).
+// No es la habilidad 12: no activa ninguna habilidad ni gasta player.sacrificeUsed.
+export function sacrificeToGrinder(gameState, targetRef) {
+
+    const player = gameState.currentPlayer;
+
+    if (!player) {
+        return { success: false, message: "No hay un jugador activo." };
+    }
+
+    if (player.grinderSacrificeUsed) {
+        return { success: false, message: "Ya sacrificaste una criatura en la Picadora este turno." };
+    }
+
+    const zone = targetRef?.zone;
+    const slot = targetRef?.slot;
+
+    if (!["battlefield", "productionZone"].includes(zone) || !Number.isInteger(slot)) {
+        return { success: false, message: "El espacio seleccionado no es válido." };
+    }
+
+    const target = player[zone][slot];
+
+    if (!target || Number(target.health) <= 0) {
+        return { success: false, message: "No hay ninguna criatura en ese espacio." };
+    }
+
+    player[zone][slot] = null;
+    player.grinderSacrificeUsed = true;
+
+    const abilityEvents = sendToGraveyard(player, target, gameState, slot);
+
+    resolveSuccessions(gameState, abilityEvents);
+
+    return {
+        success: true,
+        target,
+        zone,
+        abilityEvents,
+        message: `${target.name} fue enviado al Cementerio.`
+    };
+}
+
 function sendToGraveyard(player, card, gameState = null, slot = null) {
 
     // Vuelve a sus valores normales al salir del tablero.
@@ -3449,6 +3494,7 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
     card.productionBonus = null;
     card.armorTarget = null;
     card.transformed = false;
+    card.allySummonUsed = false;
     clearStatuses(card);
     clearCounters(card);
 
@@ -3486,8 +3532,15 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
     const allyEvents = gameState
         ? boardCreatures(player)
             .filter(ally => ally !== card && Number(ally.health) > 0)
-            .flatMap(ally => triggerAbilities(ally, "onAllyDeath", { owner: player, gameState, fallen: card }))
-            .map(event => ({ ...event, cause: card }))
+            .flatMap(ally => triggerAbilities(ally, "onAllyDeath", {
+                owner: player,
+                gameState,
+                fallen: card,
+                deathZone: card.boardZone ?? "battlefield",
+                deathSlot: slot,
+                summonCreature: (name, summonSlot, zone) => summonCreature(gameState, player, name, summonSlot, zone)
+            }))
+            .map(event => ({ ...event, cause: event.cause ?? card }))
         : [];
 
     // Si copió una habilidad, la devuelve (después de su "al retirarse").

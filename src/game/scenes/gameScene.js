@@ -27,6 +27,12 @@ const PRODUCTION_RESOURCES = [
     ["egg", "Huevo"]
 ];
 
+// Escala de los recursos producidos en una carta: hasta 4 caben bien;
+// con 5 o más se encogen (mínimo la mitad, con los 8 recursos).
+function productionScale(count) {
+    return count <= 4 ? 1 : Math.max(0.5, 4 / count);
+}
+
 const GRINDER_OPTIONS = [["wood", "Madera"], ["stone", "Piedra"], ["hide", "Piel"]];
 
 // Los tres carriles: el Campo de Batalla y la Zona de Producción comparten
@@ -525,6 +531,11 @@ export class GameScene extends Phaser.Scene {
 
         if (action.type === "sacrifice") {
             this.runSacrifice(action, message);
+            return;
+        }
+
+        if (action.type === "grindSacrifice") {
+            this.runGrinderSacrifice(action, message);
             return;
         }
 
@@ -1135,8 +1146,11 @@ export class GameScene extends Phaser.Scene {
                 base: Number(creature.production?.[index] ?? 0)
             }))
             .filter(resource => resource.amount > 0);
+        // Con 5 o más recursos distintos, todo se encoge para no salirse de la zona.
+        const prodScale = productionScale(producedResources.length);
+
         // Espacio entre cada recurso mostrado.
-        const itemSpacing = 42;
+        const itemSpacing = 42 * prodScale;
 
         // Calcular el punto inicial para que los recursos queden centrados.
         const startX = x - ((producedResources.length - 1) * itemSpacing) / 2;
@@ -1146,17 +1160,17 @@ export class GameScene extends Phaser.Scene {
             const resourceY = y + 120;
 
             const resourceImage = this.add.image(
-                resourceX - 7,
+                resourceX - 7 * prodScale,
                 resourceY,
                 resource.name
-            ).setDisplaySize(24, 24);
+            ).setDisplaySize(24 * prodScale, 24 * prodScale);
 
             const resourceAmount = this.add.text(
-                resourceX + 8,
+                resourceX + 8 * prodScale,
                 resourceY,
                 String(resource.amount),
                 {
-                    fontSize: "14px",
+                    fontSize: `${Math.round(14 * prodScale)}px`,
                     color: resource.amount > resource.base ? "#7CFC90" : "#ffffff",
                     fontStyle: "bold"
                 }
@@ -1442,8 +1456,11 @@ export class GameScene extends Phaser.Scene {
                 resource.amount > 0
             );
 
+        // Con 5 o más recursos distintos, todo se encoge para no salirse de la carta.
+        const scale = productionScale(producedResources.length);
+
         // Espacio entre cada recurso mostrado.
-        const itemSpacing = 42;
+        const itemSpacing = 42 * scale;
 
         // Calcular el punto inicial para centrar los recursos.
         const startX = x - ((producedResources.length - 1) * itemSpacing) / 2;
@@ -1453,17 +1470,17 @@ export class GameScene extends Phaser.Scene {
             const resourceY = y + 120;
 
             const resourceImage = this.add.image(
-                resourceX - 7,
+                resourceX - 7 * scale,
                 resourceY,
                 resource.name
-            ).setDisplaySize(24, 24);
+            ).setDisplaySize(24 * scale, 24 * scale);
 
             const resourceAmount = this.add.text(
-                resourceX + 8,
+                resourceX + 8 * scale,
                 resourceY,
                 String(resource.amount),
                 {
-                    fontSize: "14px",
+                    fontSize: `${Math.round(14 * scale)}px`,
                     color: "#ffffff",
                     fontStyle: "bold"
                 }
@@ -2252,11 +2269,6 @@ export class GameScene extends Phaser.Scene {
 
         player.grinderVisual = image;
 
-        // Ya usada: se ve apagada.
-        if (player.grinderUsed) {
-            image.setAlpha(0.4);
-        }
-
         // La del rival se ve (girada), pero no se puede usar.
         if (!isMine) {
             image.setRotation(Phaser.Math.DegToRad(180));
@@ -2275,18 +2287,13 @@ export class GameScene extends Phaser.Scene {
         return image;
     }
 
-    showGrinderPopup() {
+    showGrinderResourcePopup() {
 
         if (!this.canActNow()) {
             this.showFloatingMessage(
                 this.online && !this.isMyTurn() ? "No es tu turno." : "Espera a que terminen las animaciones.",
                 "#ff7777"
             );
-            return;
-        }
-
-        if (this.player1.grinderUsed) {
-            this.showFloatingMessage("Ya usaste la Picadora en esta partida.", "#ff7777");
             return;
         }
 
@@ -2386,6 +2393,93 @@ export class GameScene extends Phaser.Scene {
         ]);
     }
 
+    showGrinderPopup() {
+
+        if (!this.canActNow()) {
+            this.showFloatingMessage(
+                this.online && !this.isMyTurn() ? "No es tu turno." : "Espera a que terminen las animaciones.",
+                "#ff7777"
+            );
+            return;
+        }
+
+        this.clearHandSelection();
+        this.grinderPopup?.destroy();
+
+        const player = this.player1;
+        const hasBoard = player.battlefield.some(Boolean) || player.productionZone.some(Boolean);
+
+        const options = [
+            {
+                x: -150,
+                title: "INTERCAMBIAR",
+                detail: `Pierdes ${GRINDER_HEALTH_COST} de Salud\ny obtienes ${GRINDER_AMOUNT} de un recurso.\nUna vez por partida.`,
+                enabled: !player.grinderUsed,
+                reason: "Ya la usaste",
+                action: () => this.showGrinderResourcePopup()
+            },
+            {
+                x: 150,
+                title: "SACRIFICAR",
+                detail: "Envía una criatura de tu\ntablero al Cementerio.\nUna vez por turno.",
+                enabled: !player.grinderSacrificeUsed && hasBoard,
+                reason: player.grinderSacrificeUsed ? "Ya la usaste este turno" : "No tienes criaturas",
+                action: () => {
+                    this.closeGrinderPopup();
+                    this.startGrinderSacrificeMode();
+                }
+            }
+        ];
+
+        const popup = this.add.container(800, 450).setDepth(1000);
+        this.grinderPopup = popup;
+
+        popup.add([
+            this.add.rectangle(0, 0, 1600, 900, 0x000000, 0.55).setInteractive(),
+            this.add.rectangle(0, 0, 580, 320, 0x171923, 0.98).setStrokeStyle(2, 0x78839c).setInteractive(),
+            this.add.text(0, -130, "PICADORA", { fontSize: "26px", color: "#ffffff", fontStyle: "bold" }).setOrigin(0.5)
+        ]);
+
+        for (const option of options) {
+
+            const button = this.add.rectangle(option.x, -15, 250, 170, option.enabled ? 0x343b4c : 0x252a38)
+                .setStrokeStyle(2, option.enabled ? 0x7CFC90 : 0x78839c);
+
+            const title = this.add.text(option.x, -75, option.title, {
+                fontSize: "18px", color: option.enabled ? "#ffffff" : "#78839c", fontStyle: "bold"
+            }).setOrigin(0.5);
+
+            const detail = this.add.text(option.x, -15, option.detail, {
+                fontSize: "14px", color: option.enabled ? "#cbd5e1" : "#78839c", align: "center"
+            }).setOrigin(0.5);
+
+            popup.add([button, title, detail]);
+
+            if (!option.enabled) {
+                popup.add(this.add.text(option.x, 50, option.reason, {
+                    fontSize: "13px", color: "#ff7777"
+                }).setOrigin(0.5));
+                continue;
+            }
+
+            button.setInteractive({ useHandCursor: true });
+            button.on("pointerover", () => button.setFillStyle(0x4a5368));
+            button.on("pointerout", () => button.setFillStyle(0x343b4c));
+            button.on("pointerdown", option.action);
+        }
+
+        const close = this.add.rectangle(0, 120, 180, 40, 0x343b4c)
+            .setStrokeStyle(2, 0xff7777)
+            .setInteractive({ useHandCursor: true });
+
+        close.on("pointerdown", () => this.closeGrinderPopup());
+
+        popup.add([
+            close,
+            this.add.text(0, 120, "CERRAR", { fontSize: "16px", color: "#ffffff", fontStyle: "bold" }).setOrigin(0.5)
+        ]);
+    }
+
     closeGrinderPopup() {
         this.grinderPopup?.destroy();
         this.grinderPopup = null;
@@ -2409,10 +2503,6 @@ export class GameScene extends Phaser.Scene {
             playerId: actor.id,
             gains: [{ resource: result.resource, amount: result.amountAdded }]
         });
-
-        if (actor.grinderVisual?.active) {
-            actor.grinderVisual.setAlpha(0.4);
-        }
     }
 
     drawCraftingPanel(x, y, width, height, player, playerName, enabled = true) {
@@ -5750,6 +5840,9 @@ export class GameScene extends Phaser.Scene {
             const striker = hit.from.creature;
             const struck = hit.to.creature ?? hit.to.player;
 
+            // "onHit" (antes del daño) y "onHitResolved" (después, ID 52) salen con el mismo golpe.
+            const isHitTrigger = ability.trigger === "onHit" || ability.trigger === "onHitResolved";
+
             // ID 103: el contador robado sale con el golpe de quien lo robó.
             if (isHitTrigger && ability.stolenBy) {
                 return ability.stolenBy === striker && ability.creature === struck;
@@ -6346,6 +6439,27 @@ export class GameScene extends Phaser.Scene {
             this.pulseTerrain();
             this.showFloatingMessage(`${event.card.name} entró al espacio de Terreno.`, "#facc15");
             await this.wait(700);
+
+            // ID 83 y 84: el Terreno recién colocado transforma criaturas (la 117 reacciona a eso).
+            // Se reproducen una sola vez, con sus mejoras.
+            const transforms = events.filter(other =>
+                other.type === "transform" &&
+                other.trigger === "onTerrainChange" &&
+                !snapshot.summonsPlayed.has(other)
+            );
+
+            if (transforms.length > 0) {
+
+                transforms.forEach(other => snapshot.summonsPlayed.add(other));
+
+                const related = events.filter(other =>
+                    transforms.includes(other) ||
+                    (other.type === "stats" && other.trigger === "transform" &&
+                        transforms.some(transform => transform.creature === other.cause))
+                );
+
+                await this.playTransformEvents(related, "onTerrainChange", snapshot);
+            }
         }
 
         // ID 107: una aliada copia la habilidad de la que cayó.
@@ -6366,6 +6480,54 @@ export class GameScene extends Phaser.Scene {
                 "#facc15"
             );
             await this.wait(700);
+        }
+
+        // ID 121 y 122: aliadas que reaccionan a que esta carta cayó (gasto, transformación, invocación).
+        const reactions = events.filter(event =>
+            event.trigger === "onAllyDeath" &&
+            event.cause === defeat.creature &&
+            !snapshot.summonsPlayed.has(event)
+        );
+
+        if (reactions.length > 0) {
+
+            reactions.forEach(event => snapshot.summonsPlayed.add(event));
+
+            for (const event of reactions) {
+                if (event.type === "spend") {
+                    this.showAbilitySpend(event, snapshot);
+                } else if (event.type === "stats") {
+                    this.showStatsEvent(event, snapshot);
+                }
+            }
+
+            await this.wait(500);
+
+            const transforms = reactions.filter(event => event.type === "transform");
+
+            if (transforms.length > 0) {
+
+                const related = events.filter(event =>
+                    transforms.includes(event) ||
+                    (event.trigger === "transform" && transforms.some(t => t.creature === event.cause))
+                );
+
+                await this.playTransformEvents(related, "onAllyDeath", snapshot);
+            }
+
+            const allySummons = reactions.filter(event => event.type === "summon");
+
+            if (allySummons.length > 0) {
+
+                const related = events.filter(event =>
+                    allySummons.includes(event) || allySummons.some(summon => event.cause === summon.creature)
+                );
+
+                await this.playSummonEvents(related, "onAllyDeath", snapshot);
+
+                // Habilidad de uso por ronda: el ícono aparece de inmediato.
+                allySummons.forEach(summon => this.addAbilityDeniedIcon(snapshot.cards.get(summon.source)));
+            }
         }
 
         // ID 104: invocaciones al caer.
@@ -7605,6 +7767,8 @@ export class GameScene extends Phaser.Scene {
             for (const stats of events) {
                 if (stats.type === "stats" && stats.trigger === "transform" && stats.cause === event.creature) {
                     this.showStatsEvent(stats, snapshot);
+                } else if (stats.type === "counter" && stats.trigger === "transform" && stats.cause === event.creature) {
+                    this.showCounterEvent(stats, snapshot);
                 }
             }
 
@@ -7828,6 +7992,17 @@ export class GameScene extends Phaser.Scene {
         const isOwn =
             player.battlefield.includes(creature) ||
             player.productionZone.includes(creature);
+
+        if (this.sacrificeMode?.kind === "grinder") {
+
+            if (!isOwn) {
+                this.showFloatingMessage("Elige una criatura tuya.", "#ff7777");
+                return;
+            }
+
+            this.confirmGrinderSacrifice(creature);
+            return;
+        }
 
         if (this.sacrificeMode?.kind === "utility") {
             this.confirmUtilityTarget(this.sacrificeMode.handIndex, creature);
@@ -8221,6 +8396,142 @@ export class GameScene extends Phaser.Scene {
 
             for (const event of events) {
                 if (event.type === "stats" && event.trigger === "onActivate") {
+                    this.showStatsEvent(event, snapshot);
+                }
+            }
+
+            await this.wait(900);
+
+        } catch (error) {
+            console.error("Error en la animación:", error);
+        } finally {
+            this.combatAnimating = false;
+            this.buildBoard();
+            this.processRemoteQueue();
+        }
+    }
+
+    // Picadora: marca tus criaturas y espera un clic.
+    startGrinderSacrificeMode() {
+
+        this.clearHandSelection();
+        this.cancelSacrificeMode();
+
+        const marks = [];
+
+        for (const key of ["battlefieldVisual", "productionZoneVisual"]) {
+            for (const card of this.player1[key]?.list ?? []) {
+
+                if (!card.creatureRef) {
+                    continue;
+                }
+
+                marks.push(
+                    this.add.rectangle(card.x, card.y, 66, 90, 0xff5555, 0.15)
+                        .setStrokeStyle(2, 0xff5555)
+                        .setDepth(20)
+                );
+            }
+        }
+
+        if (marks.length === 0) {
+            this.showFloatingMessage("No tienes criaturas en el tablero.", "#ff7777");
+            return;
+        }
+
+        const hint = this.add.text(
+            800, 450,
+            "Elige una criatura para sacrificarla en la Picadora · clic en el vacío para cancelar",
+            { fontSize: "13px", color: "#facc15", backgroundColor: "#171923", padding: { x: 10, y: 5 } }
+        ).setOrigin(0.5).setDepth(200);
+
+        this.sacrificeMode = { kind: "grinder", marks, hint };
+    }
+
+    confirmGrinderSacrifice(target) {
+
+        const popup = this.add.container(800, 450).setDepth(1200);
+
+        const overlay = this.add.rectangle(0, 0, 1600, 900, 0x000000, 0.55).setInteractive();
+        const box = this.add.rectangle(0, 0, 440, 150, 0x171923, 0.98)
+            .setStrokeStyle(2, 0x78839c)
+            .setInteractive();
+
+        const text = this.add.text(
+            0, -30,
+            `¿Sacrificar a ${target.name} en la Picadora?\nSe enviará al Cementerio.\nNo se puede deshacer.`,
+            { fontSize: "15px", color: "#ffffff", align: "center", wordWrap: { width: 400 } }
+        ).setOrigin(0.5);
+
+        popup.add([overlay, box, text]);
+
+        const addButton = (x, label, color, action) => {
+
+            const background = this.add.rectangle(x, 45, 150, 40, 0x343b4c)
+                .setStrokeStyle(2, color)
+                .setInteractive({ useHandCursor: true });
+
+            const caption = this.add.text(x, 45, label, {
+                fontSize: "15px", color: "#ffffff", fontStyle: "bold"
+            }).setOrigin(0.5);
+
+            background.on("pointerdown", action);
+            popup.add([background, caption]);
+        };
+
+        addButton(-85, "CONFIRMAR", 0x7CFC90, () => {
+            popup.destroy();
+            this.runGrinderSacrifice({
+                type: "grindSacrifice",
+                target: locateCreature(this.player1, target)
+            });
+        });
+
+        addButton(85, "CANCELAR", 0xff7777, () => popup.destroy());
+    }
+
+    // Igual que runSacrifice, pero sin portadora ni habilidad que se active.
+    async runGrinderSacrifice(action, remote = null) {
+
+        const owner = this.gameState.currentPlayer;
+        const target = owner[action.target.zone][action.target.slot];
+
+        const snapshot = this.captureCombatSnapshot();
+        const result = this.act(action, remote ? { remote: true, message: remote } : {});
+
+        if (!result.success) {
+            this.showFloatingMessage(result.message, "#ff7777");
+            return;
+        }
+
+        this.cancelSacrificeMode();
+
+        this.beginAnimationLayer();
+
+        try {
+
+            const events = result.abilityEvents;
+
+            for (const event of events) {
+                if (event.trigger === "onDeath" && event.creature === target) {
+                    this.showAbilityGains(event, snapshot);
+                }
+            }
+
+            const graveyardCount = new Map([[owner, owner.graveyard.length - 1]]);
+
+            await this.playDefeat(
+                { playerId: owner.id, creature: target, zone: result.zone },
+                snapshot,
+                graveyardCount
+            );
+
+            snapshot.events = events;
+
+            this.showDeathBoosts(events, [target], snapshot);
+
+            for (const event of events) {
+                if (event.type === "stats" && event.trigger === "aura") {
                     this.showStatsEvent(event, snapshot);
                 }
             }

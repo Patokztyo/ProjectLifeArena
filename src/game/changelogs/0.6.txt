@@ -1,3 +1,7 @@
+===NUEVA MECÁNICA DE PICADORA: SACRIFICIO===
+
+La Picadora ahora permite sacrificar una criatura del tablero por turno para liberar espacio.
+
 ===NUEVO PROBLEMA DE ESTADO: SANGRADO===
 
 Daño débil pero constante conforme sucede la partida, y con la ventaja de evitar recuperar salud por cualquier medio.
@@ -14,20 +18,21 @@ Hatzegopteryx - Legendaria
 Livyatan - Legendaria
 Acrophyseter - Épica
 Basilosaurus - Épica
-Archelon - Rara
+Archelon - Épica
 Callichimaera - Rara
 Saurichthys - Rara
+Rhyniognata - Rara
 Sunfish - Poco Común
 Listridon - Poco Común
 Lutra Affinis - Común
 
 Terrenos:
-Paleoceno - Épica
+Paleoceno - Rara
 Pérmico - Rara
 
 Eventos:
 Panspermia - Legendaria
-Partenogénesis - Épica
+Partenogénesis - Legendaria
 Bioluminiscencia - Rara
 Explosión del Cámbrico - Poco Común
 
@@ -39,7 +44,7 @@ Boleadoras - Poco Común
 -Ahora los Problewmas de Estado y los Complementos de Combate estarán en lados diferentes de la carta.
 
 Rotación de cartas
--Fuera: Diplodocus y Kentrosaurus.
+-Fuera: Castoroides, Diplodocus y Kentrosaurus.
 -Vuelven: Compsognathus, Thylacoleo, Stegosaurus, Megalodon y Mosasaurus.
 
 ===CAMBIOS DE BALANCE===

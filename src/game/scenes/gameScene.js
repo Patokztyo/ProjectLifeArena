@@ -6,7 +6,7 @@ import {
     effectiveAttack, effectiveHealth, checkSacrificeAlly, sacrificeAlly,
     checkActiveAbility, activeTemplateOf, calculateProduction,
     GRINDER_AMOUNT, GRINDER_HEALTH_COST, roundsUntilGasoline, cardsUntilLossDamage,
-    combatLeader, surrender
+    combatLeader, surrender, transformTargets
 } from "../setupGame.js";
 import { hasAbilityTemplate, canBeDevoured, boostCreature, isAbilityExhausted } from "../abilities.js";
 import { habitatImmunity } from "../statusEffects.js";
@@ -53,7 +53,8 @@ const STATUS_VISUALS = {
 
 // Contadores (combatComplements.js): cada uno con su ícono y el valor encima.
 const COUNTER_VISUALS = {
-    adrenaline: { image: "Adrenalina", label: "Adrenalina", color: "#f97316" }
+    adrenaline: { image: "Adrenalina", label: "Adrenalina", color: "#f9ea16" },
+    armor:      { image: "Armadura",   label: "Armadura",   color: "#ffa600" }
 };
 
 // Dónde está la ilustración de cada tipo de utilidad y cómo se acomoda en la carta
@@ -136,6 +137,7 @@ export class GameScene extends Phaser.Scene {
         this.load.image("Duración", "/assets/attributes/Duration.png");
         this.load.image("Combustible", "/assets/attributes/Gasoline.png");
         this.load.image("Adrenalina", "/assets/attributes/Adrenaline.png");
+        this.load.image("Armadura", "/assets/attributes/Armor.png");
         this.load.image("Terrestre", "/assets/types/Terrestre.png");
         this.load.image("Aéreo", "/assets/types/Aéreo.png");
         this.load.image("Acuático", "/assets/types/Acuático.png");
@@ -576,6 +578,16 @@ export class GameScene extends Phaser.Scene {
             if (result.success && this.online) {
                 this.showSearchReveal(owner, result.found);
             }
+
+            return;
+        }
+
+        if (action.type === "recover") {
+
+            this.act(action, { remote: true, message });
+
+            this.refreshDeckLabels();
+            this.refreshGraveyardLabels();
 
             return;
         }
@@ -1186,6 +1198,9 @@ export class GameScene extends Phaser.Scene {
 
         card.attackText = attackText;
         card.healthText = healthText;
+        // Ícono y número de la Armadura (para actualizarlos durante las animaciones).
+        card.armorIcon = statusElements.find(e => e.counterKey === "armor" && e.type === "Image");
+        card.armorText = statusElements.find(e => e.counterKey === "armor" && e.type === "Text");
         card.abilityLabel = abilityText;
 
         if (isAbilityExhausted(creature)) {
@@ -2652,11 +2667,52 @@ export class GameScene extends Phaser.Scene {
 
         const player = this.gameState?.currentPlayer;
 
-        if (!player?.pendingSearch || this.searchPrompt || this.gameOver || !this.canActNow()) {
+        if (!(player?.pendingSearch || player?.pendingRecover) || this.searchPrompt || this.gameOver || !this.canActNow()) {
             return;
         }
 
-        this.openSearchPrompt();
+        if (player.pendingSearch) {
+            this.openSearchPrompt();
+        } else {
+            this.openRecoverPrompt();
+        }
+    }
+
+    // Evento ID 25: elegir hasta N cartas del Cementerio para devolverlas al Mazo.
+    openRecoverPrompt() {
+
+        const player = this.gameState.currentPlayer;
+        const pending = player.pendingRecover;
+
+        this.searchPrompt = true;
+
+        this.showDeckPopup(player, this.getPlayerName(player), "graveyard", {
+            count: pending.count,
+            title: `Rescata hasta ${pending.count} cartas`,
+            confirmLabel: "REGRESAR AL MAZO",
+            noneLabel: "NO RESCATAR NINGUNA",
+            onConfirm: indexes => {
+
+                this.searchPrompt = null;
+
+                const result = this.act({ type: "recover", indexes });
+
+                if (!result?.success) {
+                    this.showFloatingMessage(result?.message ?? "No se pudo rescatar.", "#ff7777");
+                    return;
+                }
+
+                this.refreshDeckLabels();
+                this.refreshGraveyardLabels();
+            }
+        });
+    }
+
+    refreshGraveyardLabels() {
+        for (const player of [this.player1, this.player2]) {
+            player.graveyardLabel?.setText(`CEMENTERIO\n${player.graveyard.length}`);
+            this.refreshLossCounter(player, player.graveyard.length);
+        }
     }
 
     refreshDeckLabels() {
@@ -5130,7 +5186,7 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
-        if (this.gameState.currentPlayer?.pendingSearch) {
+        if (this.gameState.currentPlayer?.pendingSearch || this.gameState.currentPlayer?.pendingRecover) {
             this.checkPendingSearch();
             return;
         }
@@ -5374,7 +5430,7 @@ export class GameScene extends Phaser.Scene {
     buildCombatEvents(result) {
 
         const byId = id => this.gameState.players.find(p => p.id === id);
-        const { attacks, counterattacks = [], retaliations = [], reflections = [] } = result;
+        const { attacks, counterattacks = [], retaliations = [], reflections = [], spills = [] } = result;
 
         const used = new Set();
         const events = [];
@@ -5385,9 +5441,21 @@ export class GameScene extends Phaser.Scene {
                 ? { player: attack.target }
                 : { creature: attack.target },
             damage: attack.damage,
+            piercesArmor: attack.piercesArmor,
             owner: byId(attack.attackerPlayer),
             isAttack: true
         });
+
+        const spillHits = attacker => spills
+            .filter(spill => spill.attacker === attacker)
+            .map(spill => ({
+                from: { creature: spill.attacker },
+                to: spill.targetType === "player" ? { player: spill.target } : { creature: spill.target },
+                damage: spill.damage,
+                piercesArmor: spill.piercesArmor,
+                owner: byId(spill.attackerPlayer),
+                isSpill: true
+            }));
 
         attacks.forEach((attack, index) => {
 
@@ -5412,6 +5480,7 @@ export class GameScene extends Phaser.Scene {
                         from: { creature: counter.defender },
                         to: { creature: counter.target },
                         damage: counter.damage,
+                        piercesArmor: counter.piercesArmor,
                         owner: byId(counter.defenderPlayer),
                         isCounter: true
                     });
@@ -5448,6 +5517,7 @@ export class GameScene extends Phaser.Scene {
                 if (reverse !== -1) {
                     used.add(reverse);
                     hits.push(attackHit(attacks[reverse]));
+                    hits.push(...spillHits(attacks[reverse].attacker));
                 }
             }
 
@@ -5464,10 +5534,13 @@ export class GameScene extends Phaser.Scene {
                         from: { creature: reflection.defender },
                         to: { creature: reflection.target },
                         damage: reflection.damage,
+                        piercesArmor: reflection.piercesArmor,
                         owner: byId(reflection.defenderPlayer)
                     });
                 }
             }
+
+            hits.push(...spillHits(attack.attacker));
 
             events.push({ hits });
         });
@@ -5570,6 +5643,8 @@ export class GameScene extends Phaser.Scene {
 
     async playCombatAnimation(result, snapshot) {
         snapshot.events = result.abilityEvents ?? [];
+        // Armadura que le queda a cada criatura durante la animación.
+        snapshot.armorLeft = new Map(result.armorBefore ?? []);
 
         const graveyardCount = new Map(snapshot.graveyard);
 
@@ -5676,16 +5751,16 @@ export class GameScene extends Phaser.Scene {
             const struck = hit.to.creature ?? hit.to.player;
 
             // ID 103: el contador robado sale con el golpe de quien lo robó.
-            if (ability.trigger === "onHit" && ability.stolenBy) {
+            if (isHitTrigger && ability.stolenBy) {
                 return ability.stolenBy === striker && ability.creature === struck;
             }
 
             // Reacciones a una ganancia de contador (ID 99): salen con el golpe de quien la ganó.
-            if (ability.reaction && ability.trigger === "onHit") {
+            if (ability.reaction && isHitTrigger) {
                 return ability.cause === striker;
             }
 
-            if (ability.trigger === "onHit") {
+            if (isHitTrigger) {
 
                 // Estado: source = quien golpea, creature = quien lo recibe.
                 // Producción o mejora: creature = quien golpea, victim = a quien golpea.
@@ -5698,8 +5773,10 @@ export class GameScene extends Phaser.Scene {
             }
 
             if (ability.trigger === "onHitBy") {
-                // source = quien fue golpeada; creature = el agresor que recibe el estado.
-                return ability.source === struck && ability.creature === striker;
+                // source = quien fue golpeada; creature = el agresor que recibe el estado
+                // (o ella misma si se lo aplica, ID 112).
+                return ability.source === struck &&
+                    (ability.creature === striker || ability.creature === struck);
             }
 
             return false;
@@ -5884,12 +5961,56 @@ export class GameScene extends Phaser.Scene {
             await this.wait(900);
         }
 
+        // ID 110: contadores por daño recibido en combate.
+        const damagedEvents = (result.abilityEvents ?? []).filter(
+            e => e.trigger === "onDamaged" && e.damageSource === "combat"
+        );
+
+        if (damagedEvents.length > 0 && !this.skipCombat) {
+
+            for (const event of damagedEvents) {
+                if (event.type === "counter") {
+                    this.showCounterEvent(event, snapshot);
+                } else if (event.type === "stats") {
+                    this.showStatsEvent(event, snapshot);
+                }
+            }
+
+            await this.wait(900);
+        }
+
         const ticks = (result.statusEvents ?? []).filter(e => e.action === "tick");
 
         if (ticks.length > 0 && !this.skipCombat) {
 
             for (const event of ticks) {
                 this.showStatusEvent(event, snapshot);
+            }
+
+            // ID 31: reacción de las rivales al Sangrado.
+            for (const event of (result.abilityEvents ?? [])) {
+
+                if (event.trigger !== "onRivalBleedTick") {
+                    continue;
+                }
+
+                if (event.type === "stats") {
+                    this.showStatsEvent(event, snapshot);
+                } else if (event.type === "counter") {
+                    this.showCounterEvent(event, snapshot);
+                }
+            }
+
+            // ID 110: contadores por daño de estados.
+            for (const event of (result.abilityEvents ?? [])) {
+
+                if (event.trigger === "onDamaged" && event.damageSource === "status") {
+                    if (event.type === "counter") {
+                        this.showCounterEvent(event, snapshot);
+                    } else if (event.type === "stats") {
+                        this.showStatsEvent(event, snapshot);
+                    }
+                }
             }
 
             await this.wait(900);
@@ -5936,6 +6057,22 @@ export class GameScene extends Phaser.Scene {
             "succession",
             snapshot
         );
+
+        // Habilidades "al terminar el combate" (ID 110 y 111).
+        const endEvents = (result.abilityEvents ?? []).filter(e => e.trigger === "onCombatEnd");
+
+        if (endEvents.length > 0 && !this.skipCombat) {
+
+            for (const event of endEvents) {
+                if (event.type === "counter") {
+                    this.showCounterEvent(event, snapshot);
+                } else if (event.type === "stats") {
+                    this.showStatsEvent(event, snapshot);
+                }
+            }
+
+            await this.wait(900);
+        }
 
         // Bonos pasivos que cambiaron durante el combate.
         await this.playPassiveEvents(result.abilityEvents ?? [], snapshot);
@@ -6033,7 +6170,7 @@ export class GameScene extends Phaser.Scene {
 
         for (const hit of event.hits) {
 
-            if (!hit.from.creature) {
+            if (!hit.from.creature || hit.isSpill) {
                 continue;
             }
 
@@ -6117,7 +6254,19 @@ export class GameScene extends Phaser.Scene {
                     impacts.push(this.shakeObject(card));
 
                     // La Salud de la carta baja con el golpe.
-                    this.bumpCardStat(snapshot, hit.to.creature, "health", -hit.damage);
+                    // La Armadura absorbe primero; solo el resto baja la Salud.
+                    const armorLeft = snapshot.armorLeft?.get(hit.to.creature) ?? 0;
+                    const absorbed = hit.piercesArmor ? 0 : Math.min(armorLeft, hit.damage);
+
+                    if (absorbed > 0) {
+                        snapshot.armorLeft.set(hit.to.creature, armorLeft - absorbed);
+                        this.showStatChange(position.x, position.y, -absorbed, "Armadura");
+                        this.bumpCardArmor(snapshot, hit.to.creature, -absorbed);
+                    }
+
+                    if (hit.damage - absorbed > 0) {
+                        this.bumpCardStat(snapshot, hit.to.creature, "health", -(hit.damage - absorbed));
+                    }
                 }
 
             } else {
@@ -6364,7 +6513,14 @@ export class GameScene extends Phaser.Scene {
 
                 if (card) {
                     this.flashRed(card.x, card.y, 62, 86);
-                    this.bumpCardStat(snapshot, overflow.target, "health", -overflow.damage);
+                    const absorbed = overflow.armorAbsorbed ?? 0;
+
+                    if (absorbed > 0) {
+                        this.showStatChange(to.x, to.y, -absorbed, "Armadura");
+                        this.bumpCardArmor(snapshot, overflow.target, -absorbed);
+                    }
+
+                    this.bumpCardStat(snapshot, overflow.target, "health", -(overflow.damage - absorbed));
                     await this.shakeObject(card);
                 }
             }
@@ -6709,7 +6865,7 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    // Íconos de los estados y contadores de una criatura, en la esquina superior derecha
+    // Íconos de los estados y contadores a derecha e izquierda respectivamente.
     // de su ilustración. Quemadura, Veneno y los contadores llevan encima su valor.
     createStatusIcons(creature, x, y) {
 
@@ -6717,52 +6873,59 @@ export class GameScene extends Phaser.Scene {
         const counters = creature.counters;
         const elements = [];
 
-        const icons = [
-            ...Object.keys(STATUS_VISUALS)
-                .filter(key => statuses?.[key])
-                .map(key => ({
-                    image: STATUS_VISUALS[key].image,
-                    value: statuses[key],
-                    showValue: key === "burn" || key === "poison" || key === "bleed"
-                })),
-            ...Object.keys(COUNTER_VISUALS)
-                .filter(key => counters?.[key] > 0)
-                .map(key => ({
-                    image: COUNTER_VISUALS[key].image,
-                    value: counters[key],
-                    showValue: true
-                }))
-        ];
+        const statusIcons = Object.keys(STATUS_VISUALS)
+            .filter(key => statuses?.[key])
+            .map(key => ({
+                image: STATUS_VISUALS[key].image,
+                value: statuses[key],
+                showValue: key === "burn" || key === "poison" || key === "bleed"
+            }));
 
-        const iconSize = 46;
-        const spacing = 48;
+        const counterIcons = Object.keys(COUNTER_VISUALS)
+            .filter(key => counters?.[key] > 0)
+            .map(key => ({
+                image: COUNTER_VISUALS[key].image,
+                value: counters[key],
+                showValue: true,
+                counterKey: key
+            }));
 
-        icons.forEach(({ image, value, showValue }, index) => {
+        const iconSize = 32;
+        const spacing = 36;
+
+        // Estados: del borde derecho hacia la izquierda. Contadores: del borde izquierdo hacia la derecha.
+        const place = (list, side) => list.forEach(({ image, value, showValue, counterKey }, index) => {
 
             if (!this.textures.exists(image)) {
                 return;
             }
 
-            // Del borde derecho hacia la izquierda.
-            const iconX = x + 95 - iconSize / 2 - index * spacing;
+            const iconX = side === "right"
+                ? x + 95 - iconSize / 2 - index * spacing
+                : x - 95 + iconSize / 2 + index * spacing;
             const iconY = y - 106 + iconSize / 2;
 
-            elements.push(
-                this.add.image(iconX, iconY, image).setDisplaySize(iconSize, iconSize)
-            );
+            const icon = this.add.image(iconX, iconY, image).setDisplaySize(iconSize, iconSize);
+            icon.counterKey = counterKey;
+            elements.push(icon);
 
             if (showValue) {
-                elements.push(
-                    this.add.text(iconX, iconY, String(value), {
-                        fontSize: "26px",
-                        color: "#ffffff",
-                        fontStyle: "bold",
-                        stroke: "#000000",
-                        strokeThickness: 5
-                    }).setOrigin(0.5)
-                );
+
+                const valueText = this.add.text(iconX, iconY, String(value), {
+                    fontSize: "20px",
+                    color: "#ffffff",
+                    fontStyle: "bold",
+                    stroke: "#000000",
+                    strokeThickness: 3
+                }).setOrigin(0.5);
+
+                valueText.counterKey = counterKey;
+                elements.push(valueText);
             }
         });
+
+        place(statusIcons, "right");
+        place(counterIcons, "left");
 
         return elements;
     }
@@ -6778,8 +6941,9 @@ export class GameScene extends Phaser.Scene {
         }
 
         if (event.action === "tick") {
-            this.showStatChange(base.x, base.y, -event.amount, visual.image);
-            this.bumpCardStat(snapshot, event.creature, "health", -event.amount);
+            const delta = event.heal ? event.amount : -event.amount;
+            this.showStatChange(base.x, base.y, delta, visual.image);
+            this.bumpCardStat(snapshot, event.creature, "health", delta);
             return;
         }
 
@@ -6873,8 +7037,15 @@ export class GameScene extends Phaser.Scene {
             }
 
             // Quien la derrotó: la Salud que pierde (ya con las reducciones de daño).
-            this.showStatChange(base.x, base.y, -hit.damage, "Salud");
-            this.bumpCardStat(snapshot, hit.target, "health", -hit.damage);
+            const absorbed = hit.armorAbsorbed ?? 0;
+
+            if (absorbed > 0) {
+                this.showStatChange(base.x, base.y, -absorbed, "Armadura");
+                this.bumpCardArmor(snapshot, hit.target, -absorbed);
+            }
+
+            this.showStatChange(base.x, base.y, -(hit.damage - absorbed), "Salud");
+            this.bumpCardStat(snapshot, hit.target, "health", -(hit.damage - absorbed));
 
             await this.wait(900);
 
@@ -7087,6 +7258,36 @@ export class GameScene extends Phaser.Scene {
 
         // Pequeño pulso para que se note el cambio.
         this.tweens.add({ targets: text, scale: 1.5, duration: 150, yoyo: true });
+    }
+
+    // Cambia la Armadura que muestra una carta durante las animaciones (amount lleva el signo).
+    // Al llegar a 0 el ícono se oculta, como al redibujar la carta.
+    bumpCardArmor(snapshot, creature, amount) {
+
+        const card = snapshot.cards.get(creature);
+        const text = card?.armorText;
+
+        if (!text?.active) {
+            return;
+        }
+
+        const value = Math.max(0, Number(text.text) + amount);
+
+        text.setText(String(value));
+
+        // Pequeño pulso para que se note el cambio.
+        this.tweens.add({
+            targets: text,
+            scale: 1.5,
+            duration: 150,
+            yoyo: true,
+            onComplete: () => {
+                if (value === 0 && text.active) {
+                    text.setVisible(false);
+                    card.armorIcon?.setVisible(false);
+                }
+            }
+        });
     }
 
     // Las cartas de cada carril se cruzan de lugar (si solo hay una, pasa a la otra zona).
@@ -7633,6 +7834,24 @@ export class GameScene extends Phaser.Scene {
             return;
         }
 
+        if (this.sacrificeMode?.kind === "transform") {
+
+            const { carrier } = this.sacrificeMode;
+
+            if (creature === carrier) {
+                this.cancelSacrificeMode();
+                return;
+            }
+
+            if (!transformTargets(this.gameState, carrier).includes(creature)) {
+                this.showFloatingMessage("Solo criaturas de Rareza igual o menor y con otro nombre.", "#ff7777");
+                return;
+            }
+
+            this.confirmTransform(carrier, creature);
+            return;
+        }
+
         // Ya se está eligiendo a quién enviar.
         if (this.sacrificeMode) {
 
@@ -7660,7 +7879,11 @@ export class GameScene extends Phaser.Scene {
                 return;
             }
 
-            if (activeTemplateOf(creature) === "redrawHand") {
+            const template = activeTemplateOf(creature);
+
+            if (template === "transformIntoBoard") {
+                this.startTransformMode(creature);
+            } else if (template === "redrawHand") {
                 this.confirmActiveAbility(creature);
             } else {
                 this.performActiveAbility(creature);
@@ -7766,6 +7989,93 @@ export class GameScene extends Phaser.Scene {
         ).setOrigin(0.5).setDepth(200);
 
         this.sacrificeMode = { kind: "utility", handIndex, marks, hint };
+    }
+
+    // ID 115: marca las criaturas a las que puede transformarse y espera un clic.
+    startTransformMode(carrier) {
+
+        this.clearHandSelection();
+        this.cancelSacrificeMode();
+
+        const valid = new Set([carrier, ...transformTargets(this.gameState, carrier)]);
+        const marks = [];
+
+        for (const player of [this.player1, this.player2]) {
+            for (const key of ["battlefieldVisual", "productionZoneVisual"]) {
+                for (const card of player[key]?.list ?? []) {
+
+                    if (!card.creatureRef || !valid.has(card.creatureRef)) {
+                        continue;
+                    }
+
+                    const color = card.creatureRef === carrier ? 0xfacc15 : (player === this.player1 ? 0x7CFC90 : 0xff5555);
+
+                    marks.push(
+                        this.add.rectangle(card.x, card.y, 66, 90, color, 0.15)
+                            .setStrokeStyle(2, color)
+                            .setDepth(20)
+                    );
+                }
+            }
+        }
+
+        const hint = this.add.text(
+            800, 450,
+            "Elige la criatura en la que te transformarás · clic en el vacío para cancelar",
+            { fontSize: "13px", color: "#facc15", backgroundColor: "#171923", padding: { x: 10, y: 5 } }
+        ).setOrigin(0.5).setDepth(200);
+
+        this.sacrificeMode = { kind: "transform", carrier, marks, hint };
+    }
+
+    confirmTransform(carrier, target) {
+
+        const popup = this.add.container(800, 450).setDepth(1200);
+
+        const overlay = this.add.rectangle(0, 0, 1600, 900, 0x000000, 0.55).setInteractive();
+        const box = this.add.rectangle(0, 0, 440, 150, 0x171923, 0.98)
+            .setStrokeStyle(2, 0x78839c)
+            .setInteractive();
+
+        const text = this.add.text(
+            0, -30,
+            `¿Transformar a ${carrier.name} en ${target.name}?\nPerderá su habilidad actual.`,
+            { fontSize: "15px", color: "#ffffff", align: "center", wordWrap: { width: 400 } }
+        ).setOrigin(0.5);
+
+        popup.add([overlay, box, text]);
+
+        const addButton = (x, label, color, action) => {
+
+            const background = this.add.rectangle(x, 45, 150, 40, 0x343b4c)
+                .setStrokeStyle(2, color)
+                .setInteractive({ useHandCursor: true });
+
+            const caption = this.add.text(x, 45, label, {
+                fontSize: "15px", color: "#ffffff", fontStyle: "bold"
+            }).setOrigin(0.5);
+
+            background.on("pointerdown", action);
+            popup.add([background, caption]);
+        };
+
+        addButton(-85, "CONFIRMAR", 0x7CFC90, () => {
+
+            popup.destroy();
+
+            const own = locateCreature(this.player1, target);
+            const place = own ?? locateCreature(this.player2, target);
+
+            this.cancelSacrificeMode();
+
+            this.runActiveAbility({
+                type: "activate",
+                carrier: locateCreature(this.player1, carrier),
+                target: { side: own ? "own" : "enemy", ...place }
+            });
+        });
+
+        addButton(85, "CANCELAR", 0xff7777, () => popup.destroy());
     }
 
     confirmUtilityTarget(handIndex, creature) {
@@ -8005,6 +8315,8 @@ export class GameScene extends Phaser.Scene {
 
         try {
 
+            await this.playTransformEvents(result.abilityEvents ?? [], "onActivate", snapshot);
+
             for (const event of (result.abilityEvents ?? [])) {
                 if (event.type === "stats" && event.trigger === "onActivate") {
                     this.showStatsEvent(event, snapshot);
@@ -8027,8 +8339,8 @@ export class GameScene extends Phaser.Scene {
         }
 
         if (result.template === "redrawHand") {
-            await this.playDrawAnimation();   // las 5 cartas nuevas
-        } else {
+            await this.playDrawAnimation();
+        } else if (result.template === "peekDeck") {
             this.showDeckPeek(result);
         }
     }
@@ -8177,6 +8489,9 @@ export class GameScene extends Phaser.Scene {
 
         const events = result.abilityEvents ?? [];
         let shown = false;
+
+        // ID 26: las copias aparecen en el Campo de Batalla.
+        await this.playSummonEvents(events, "utility", snapshot);
 
         for (const event of events) {
 
@@ -9124,7 +9439,7 @@ export class GameScene extends Phaser.Scene {
         const title = this.add.text(
             800, 45,
             selection
-                ? `${selection.title} (${cards.length} cartas en el Mazo)`
+                ? `${selection.title} (${cards.length} cartas en ${collectionName === "deck" ? "el Mazo" : "el Cementerio"})`
                 : `${playerName} — ${collectionLabel} (${cards.length} cartas)`,
             {
                 fontSize: "22px",
@@ -9301,7 +9616,9 @@ export class GameScene extends Phaser.Scene {
 
         refreshSelectionUi = () => {
             counterText.setText(`Seleccionadas: ${picked.length}/${selection.count}`);
-            confirmText.setText(picked.length > 0 ? "AÑADIR A LA MANO" : "NO TOMAR NINGUNA");
+            confirmText.setText(picked.length > 0
+                ? (selection.confirmLabel ?? "AÑADIR A LA MANO")
+                : (selection.noneLabel ?? "NO TOMAR NINGUNA"));
             confirmButton.setFillStyle(picked.length > 0 ? 0x16a34a : 0x475569);
         };
 

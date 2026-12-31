@@ -53,7 +53,7 @@ export function createPlayer(id) {
         tamingTargets: [null, null],
 
         // Gasolina
-        gasoline: 0,
+        gasoline: 5,
 
         hasAttackedThisTurn: false,
         hasPlacedCreature: false,

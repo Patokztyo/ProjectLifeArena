@@ -1,6 +1,6 @@
 import { UTILITY_EFFECTS } from "./utilityAbilities.js";
-import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions, hasAbilityTemplate, refreshAuras } from "../abilities.js";
-import { removeStatus } from "../statusEffects.js";
+import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions, hasAbilityTemplate, isStatusBlocked } from "../abilities.js";
+import { removeStatus, applyStatus } from "../statusEffects.js";
 
 const BOARD_ZONES = ["battlefield", "productionZone"];
 const STATUSES = ["burn", "poison", "bleed", "stun", "freeze"];
@@ -61,7 +61,7 @@ const statsEvent = (target, changes) => ({
 });
 
 // Utilidades que piden elegir una criatura del tablero.
-const TARGETED_TEMPLATES = new Set(["counterOnTarget"]);
+const TARGETED_TEMPLATES = new Set(["counterOnTarget", "statusOnTarget"]);
 
 export const utilityNeedsTarget = card =>
     (UTILITY_EFFECTS[card?.id] ?? []).some(effect => TARGETED_TEMPLATES.has(effect.template));
@@ -73,16 +73,19 @@ export function utilityBlocked(card, player) {
 
     for (const effect of UTILITY_EFFECTS[card?.id] ?? []) {
 
-        if (effect.template !== "searchDeck") {
-            continue;
+        if (effect.template === "searchDeck") {
+
+            if (player.hand.length >= HAND_LIMIT) {
+                return "Tu mano está llena.";
+            }
+
+            if (player.deck.length === 0) {
+                return "Tu mazo está vacío.";
+            }
         }
 
-        if (player.hand.length >= HAND_LIMIT) {
-            return "Tu mano está llena.";
-        }
-
-        if (player.deck.length === 0) {
-            return "Tu mazo está vacío.";
+        if (effect.template === "recoverGraveyard" && player.graveyard.length === 0) {
+            return "Tu Cementerio está vacío.";
         }
     }
 
@@ -300,6 +303,79 @@ const UTILITY_TEMPLATES = {
         owner.pendingSearch = { count: params.count ?? 2 };
 
         return [];
+    },
+
+    // ID 24: aplica un estado a la criatura que eligió el jugador (tools.target).
+    statusOnTarget({ gameState, target }, params) {
+
+        if (!target || Number(target.health) <= 0) {
+            return [];
+        }
+
+        const targetOwner = gameState.players.find(player =>
+            player.battlefield.includes(target) || player.productionZone.includes(target)
+        );
+
+        if (!targetOwner) {
+            return [];
+        }
+
+        const event = applyStatus(target, params.status, params.amount ?? 1, {
+            owner: targetOwner,
+            immune: isStatusBlocked(targetOwner, target, params.status)
+        });
+
+        return event ? [{ ...event, trigger: "utility" }] : [];
+    },
+
+    // ID 25: deja pendiente rescatar cartas del Cementerio (la elección es la acción "recover").
+    recoverGraveyard({ owner }, params) {
+
+        owner.pendingRecover = { count: params.count ?? 3 };
+
+        return [];
+    },
+
+    // ID 26: invoca una copia de cada carta de Producción en el espacio libre de su carril.
+    summonProductionCopies({ owner, summonCreature }) {
+
+        if (!summonCreature) {
+            return [];
+        }
+
+        const events = [];
+
+        owner.productionZone.forEach((card, slot) => {
+
+            if (!card || Number(card.health) <= 0 || owner.battlefield[slot]) {
+                return;
+            }
+
+            events.push(
+                ...summonCreature(card.name, slot).map(event =>
+                    event.type === "summon" ? { ...event, trigger: "utility" } : event
+                )
+            );
+        });
+
+        return events;
+    },
+
+    // ID 27 y 30: suma un contador a las criaturas que cumplan side / zone / filter.
+    // params: { counter, amount, side?, zone?, filter? }
+    gainCounter({ gameState, owner }, params) {
+
+        const events = [];
+
+        for (const target of selectTargets(gameState, owner, params)) {
+            events.push(
+                ...(changeCounterWithReactions(
+                    target.owner, target.creature, params.counter, params.amount, target.creature, "utility"
+                ) ?? [])
+            );
+        }
+
+        return events;
     },
 };
 

@@ -56,6 +56,23 @@ function statusTemplate(trigger) {
                 amount *= params.bonus.multiplier;
             }
 
+            // ID 8: la cantidad es la de OTRAS copias de la portadora en el tablero
+            // (x amount). Solo, no aplica nada.
+            if (params.perCopy) {
+
+                const name = params.copyName ?? creature.name;
+
+                const copies = [...ctx.owner.battlefield, ...ctx.owner.productionZone]
+                    .filter(card => card && card !== creature && card.name === name && Number(card.health) > 0)
+                    .length;
+
+                if (copies === 0) {
+                    return null;
+                }
+
+                amount = (params.amount ?? 1) * copies;
+            }
+
             // ID 66: las aliadas de esta criatura aplican +X Veneno (plano, tras el multiplicador).
             if (params.status === "poison") {
                 amount += alliedPoisonBonus(ctx.owner, creature);
@@ -238,7 +255,7 @@ function healthPerRoundTemplate() {
             }
 
             // Sangrado: la Salud por ronda solo se bloquea si es positiva.
-            if (params.amount > 0 && hasStatus(creature, "bleed")) {
+            if (params.amount > 0 && healthBlocked(creature)) {
                 return null;
             }
 
@@ -302,6 +319,8 @@ const CONDITIONS = {
     oddRound: ({ gameState }) => ((gameState?.roundNumber ?? 0) % 2) === 0,   // "Ronda N" impar
     evenRound: ({ gameState }) => ((gameState?.roundNumber ?? 0) % 2) === 1,   // "Ronda N" par
     terrainActive: ({ owner }) => owner?.terrain != null,
+    // ID 119: la portadora le quitó la Armadura a este mismo objetivo antes de atacar.
+    armorConverted: ({ creature, other }) => creature.armorTarget != null && creature.armorTarget === other,
 };
 
 // Sin condición (undefined) siempre se cumple. Un "!" al inicio la niega ("!isInvertebrate").
@@ -495,7 +514,7 @@ function copyBoostOnEnterTemplate() {
             const boost = (target, times) => {
 
                 const changes = {};
-                const bleeding = hasStatus(target, "bleed");
+                const bleeding = healthBlocked(target);
 
                 for (const stat of ["attack", "health"]) {
 
@@ -631,7 +650,7 @@ export function boostCreature(target, stats, temporary = false) {
         }
 
         // Sangrado: no puede aumentar su Salud (permanente ni temporal).
-        if (stat === "health" && amount > 0 && hasStatus(target, "bleed")) {
+        if (stat === "health" && amount > 0 && healthBlocked(target)) {
             continue;
         }
 
@@ -837,9 +856,9 @@ function counterPerAllyOnEnterTemplate() {
     };
 }
 
-// EVENTO (ID 95): sube un contador de la aliada que está en el Campo de Batalla,
+// EVENTO (ID 95 y 113): sube contadores de la aliada que está en el Campo de Batalla,
 // en el mismo carril que la portadora.
-// params: { counter, amount, zone? }  zone: dónde debe estar la portadora.
+// params: { counter, amount } o { counters: { adrenaline: 2, armor: 1 } }, zone?
 function counterOnLaneAllyTemplate(trigger) {
     return {
         trigger,
@@ -861,14 +880,27 @@ function counterOnLaneAllyTemplate(trigger) {
                 return null;
             }
 
-            // const event = changeCounter(ally, params.counter, params.amount ?? 1, {
-            //     owner,
-            //     source: creature
-            // });
+            const list = params.counters ?? { [params.counter]: params.amount ?? 1 };
+            const events = [];
 
-            return changeCounterWithReactions(owner, ally, params.counter, params.amount ?? 1, creature, trigger);
+            for (const [counter, amount] of Object.entries(list)) {
+                events.push(...(changeCounterWithReactions(owner, ally, counter, amount, creature, trigger) ?? []));
+            }
+
+            return events.length > 0 ? events : null;
         }
     };
+}
+
+// MARCA (ID 115): habilidad activa. La lógica vive en useActiveAbility (setupGame.js).
+function transformIntoBoardTemplate() {
+    return { trigger: null };
+}
+
+// PASIVA (ID 116): +X a la cantidad de Munición que fabrica su dueño.
+// params: { amount }
+function ammoCraftBonusTemplate() {
+    return { trigger: null, modifyAmmoCraft: (ctx, params) => params.amount };
 }
 
 // Cambia un contador y deja que las aliadas reaccionen si fue una ganancia (ID 99).
@@ -976,6 +1008,114 @@ function statusForCounterBeforeAttackTemplate() {
     };
 }
 
+// REACCIÓN (ID 31): cada vez que una criatura RIVAL recibe daño de Sangrado, la portadora se mejora.
+// params: { stats?: { attack?, health? }, counters?: { armor: 1 } }
+function boostOnRivalBleedTemplate() {
+    return {
+        trigger: "onRivalBleedTick",
+
+        run({ owner, creature }, params) {
+
+            if (Number(creature.health) <= 0) {
+                return null;
+            }
+
+            const events = [];
+            const changes = boostCreature(creature, params.stats ?? {});
+
+            if (Object.keys(changes).length > 0) {
+                events.push({ type: "stats", trigger: "onRivalBleedTick", playerId: owner.id, creature, changes });
+            }
+
+            for (const [counter, amount] of Object.entries(params.counters ?? {})) {
+                events.push(
+                    ...(changeCounterWithReactions(owner, creature, counter, amount, creature, "onRivalBleedTick") ?? [])
+                );
+            }
+
+            return events.length > 0 ? events : null;
+        }
+    };
+}
+
+// EVENTO (ID 41): restablece un contador hasta "amount" (sube lo que le falte; no acumula).
+// params: { counter, amount, zone? }
+function counterFloorTemplate(trigger) {
+    return {
+        trigger,
+
+        run({ owner, creature }, params) {
+
+            if (Number(creature.health) <= 0) {
+                return null;
+            }
+
+            if (params.zone && creature.boardZone !== params.zone) {
+                return null;
+            }
+
+            const missing = params.amount - getCounter(creature, params.counter);
+
+            if (missing <= 0) {
+                return null;
+            }
+
+            return changeCounterWithReactions(owner, creature, params.counter, missing, creature, trigger);
+        }
+    };
+}
+
+// EVENTO (ID 98): antes de atacar, gasta un contador de la portadora para dar otro a su
+// compañero de carril (la carta de la otra zona). Sin contador suficiente o sin compañero
+// vivo, no se activa ni se gasta nada. Sirve en cualquier zona.
+// params: { spend: { counter, amount }, grant: { counter, amount }, condition? }
+function spendCounterForLanePartnerTemplate() {
+    return {
+        trigger: "onBeforeAttack",
+
+        run(ctx, params) {
+
+            const { owner, creature } = ctx;
+
+            // Aturdida o congelada no usa la habilidad.
+            if (Number(creature.health) <= 0 || !canAct(creature)) {
+                return null;
+            }
+
+            if (!conditionMet(params.condition, ctx)) {
+                return null;
+            }
+
+            if (getCounter(creature, params.spend.counter) < params.spend.amount) {
+                return null;
+            }
+
+            const inFront = owner.battlefield.indexOf(creature);
+            const lane = inFront !== -1 ? inFront : owner.productionZone.indexOf(creature);
+
+            if (lane === -1) {
+                return null;
+            }
+
+            const partner = inFront !== -1 ? owner.productionZone[lane] : owner.battlefield[lane];
+
+            if (!partner || Number(partner.health) <= 0) {
+                return null;
+            }
+
+            const spent = changeCounter(creature, params.spend.counter, -params.spend.amount, { owner, source: creature });
+
+            const granted = changeCounterWithReactions(
+                owner, partner, params.grant.counter, params.grant.amount, creature, "onBeforeAttack"
+            ) ?? [];
+
+            return [spent, ...granted]
+                .filter(Boolean)
+                .map(event => ({ ...event, trigger: "onBeforeAttack" }));
+        }
+    };
+}
+
 // REACCIÓN (ID 99): cuando una aliada gana un contador, la portadora se mejora (permanente).
 // params: { counter, stats: { attack?, health? } }
 function boostOnAllyCounterGainTemplate() {
@@ -1002,9 +1142,9 @@ function boostOnAllyCounterGainTemplate() {
 // EVENTO (ID 100): al golpear, gana un contador igual al daño infligido (como la ID 70,
 // pero con contador). Cuenta solo la Salud que el objetivo perdió de verdad.
 // params: { counter, percent? (por defecto 100) }
-function counterFromDamageTemplate() {
+function counterFromDamageTemplate(trigger = "onHit") {
     return {
-        trigger: "onHit",
+        trigger,
 
         run({ owner, creature, victim, damage, healthRemoved }, params) {
 
@@ -1019,7 +1159,7 @@ function counterFromDamageTemplate() {
                 return null;
             }
 
-            const events = changeCounterWithReactions(owner, creature, params.counter, amount, creature, "onHit");
+            const events = changeCounterWithReactions(owner, creature, params.counter, amount, creature, trigger);
 
             return events
                 ? events.map(event => event.type === "counter" ? { ...event, victim } : event)
@@ -1225,6 +1365,84 @@ function stealResourceTemplate() {
                 stolenFrom: enemy.id,
                 victim,
                 gains: [{ resource: top.resource, amount: amountAdded }]
+            };
+        }
+    };
+}
+
+// EVENTO (ID 119): antes de atacar, quita toda la Armadura del objetivo y la convierte en Ataque
+// de la portadora. Sin Armadura en el objetivo no hace nada. Guarda el objetivo en
+// creature.armorTarget para que otras habilidades (el Sangrado al golpear) lo consulten.
+// params: { temporary? (por defecto true) }
+function armorToAttackTemplate() {
+    return {
+        trigger: "onBeforeAttack",
+
+        run({ gameState, owner, creature, targetOf }, params) {
+
+            creature.armorTarget = null;   // se reinicia en cada combate
+
+            if (Number(creature.health) <= 0 || !canAct(creature)) {
+                return null;
+            }
+
+            const target = targetOf?.(creature) ?? null;
+
+            if (!target || Number(target.health) <= 0) {
+                return null;
+            }
+
+            const armor = getCounter(target, "armor");
+            const targetOwner = findOwner(gameState, target);
+
+            if (!(armor > 0) || !targetOwner) {
+                return null;
+            }
+
+            const removed = changeCounter(target, "armor", -armor, { owner: targetOwner, source: creature });
+
+            if (!removed) {
+                return null;
+            }
+
+            const temporary = params.temporary ?? true;
+            const changes = boostCreature(creature, { attack: armor }, temporary);
+
+            creature.armorTarget = target;
+
+            return [
+                { ...removed, trigger: "onBeforeAttack" },
+                { type: "stats", trigger: "onBeforeAttack", playerId: owner.id, creature, source: creature, temporary, changes }
+            ];
+        }
+    };
+}
+
+// EVENTO (ID 120): aumenta de forma permanente la producción de UN recurso al azar
+// (de los 8, aunque la carta no lo produzca). Se activa antes de producir, así que cuenta en esa ronda.
+// params: { amount? (por defecto 1) }
+function randomProductionBoostTemplate(trigger) {
+    return {
+        trigger,
+
+        run({ owner, creature }, params) {
+
+            if (Number(creature.health) <= 0) {
+                return null;
+            }
+
+            const index = Math.floor(random() * BASIC_RESOURCES.length);
+            const amount = params.amount ?? 1;
+
+            creature.productionBonus ??= BASIC_RESOURCES.map(() => 0);
+            creature.productionBonus[index] += amount;
+
+            return {
+                type: "production",
+                trigger,
+                playerId: owner.id,
+                creature,
+                gains: [{ resource: BASIC_RESOURCES[index], amount }]
             };
         }
     };
@@ -1744,10 +1962,18 @@ export function transformWithEvents(gameState, target, form, trigger) {
     const auraEvents = refreshAuras(targetOwner, target)
         .map(event => ({ ...event, trigger: "transform", cause: target }));
 
+    // ID 117: toda carta del tablero (de cualquier jugador) reacciona a la transformación.
+    const reactionEvents = gameState.players.flatMap(player =>
+        [...player.battlefield, ...player.productionZone]
+            .filter(card => card && Number(card.health) > 0)
+            .flatMap(card => triggerAbilities(card, "onAnyTransform", { gameState, owner: player, transformed: target }))
+    ).map(event => ({ ...event, trigger: "transform", cause: target }));
+
     return [
         { type: "transform", trigger, playerId: targetOwner.id, creature: target, form },
         ...transformedEvents,
-        ...auraEvents
+        ...auraEvents,
+        ...reactionEvents
     ];
 }
 
@@ -2102,6 +2328,40 @@ function boostOnceTemplate() {
     };
 }
 
+// EVENTO (Terreno): al inicio de CADA combate mejora (permanente) a cada criatura que cumpla
+// la condición mientras el Terreno siga en juego.
+// params: { attack?, health?, counters?: { adrenaline: 2 }, condition? }
+function boostEveryCombatTemplate() {
+    return {
+        trigger: "onCombatStart",
+
+        run(ctx, params) {
+
+            const { owner, creature } = ctx;
+            const terrain = owner.terrain;
+
+            if (!terrain || Number(creature.health) <= 0 || !carrierMet(params.condition, ctx)) {
+                return null;
+            }
+
+            const events = [];
+            const changes = boostCreature(creature, { attack: params.attack, health: params.health });
+
+            if (Object.keys(changes).length > 0) {
+                events.push({ type: "stats", playerId: owner.id, creature, changes });
+            }
+
+            for (const [counter, amount] of Object.entries(params.counters ?? {})) {
+                events.push(
+                    ...(changeCounterWithReactions(owner, creature, counter, amount, terrain, "onCombatStart") ?? [])
+                );
+            }
+
+            return events.length > 0 ? events : null;
+        }
+    };
+}
+
 // PASIVA: "+X a la producción de TODOS los recursos que ya produce" mientras se cumpla la condición.
 // params: { amount, condition? }
 function conditionalProductionTemplate() {
@@ -2251,6 +2511,11 @@ function ignoreDefensesTemplate() {
     return { trigger: null, modifyIgnoreDefenses: () => 1 };
 }
 
+// PASIVA: el daño del portador ignora la Armadura del objetivo.
+function ignoreArmorTemplate() {
+    return { trigger: null, modifyIgnoreArmor: () => 1 };
+}
+
 // EVENTO (ID 68): al renovar la mano, la portadora se mejora según las cartas robadas.
 // params: { count, perDrawn: [{ match: { campo: valor }, stats: { attack?, health? } }] }
 // Una carta que cumple varias reglas cuenta para todas. ctx.drawn lo pone useActiveAbility.
@@ -2391,6 +2656,97 @@ export function isAbilityExhausted(creature) {
         limited.every(ability => EXHAUSTED_CHECKS[ability.template](creature));
 }
 
+// PASIVA (ID 112): el Sangrado le suma Salud en lugar de restarla y no le bloquea ganarla.
+function bleedHealsTemplate() {
+    return { trigger: null, modifyBleedHeals: () => 1 };
+}
+
+// PASIVA (ID 111): reparte su golpe a la mitad con la carta de detrás (o el jugador).
+function splitDamageTemplate() {
+    return { trigger: null, modifySplitDamage: () => 1 };
+}
+
+// Enlace jugador <-> rival (para auras que miran el tablero contrario). No crea referencias circulares.
+const rivals = new WeakMap();
+
+export function linkPlayers(a, b) {
+    rivals.set(a, b);
+    rivals.set(b, a);
+}
+
+export const rivalOf = owner => rivals.get(owner) ?? null;
+
+// AURA PROPIA (ID 112): mientras haya una criatura rival con ese nombre en su tablero.
+// params: { rival, attack?, health? }
+function rivalAuraTemplate() {
+    return {
+        trigger: null,
+
+        aura({ creature, target, owner }, params) {
+
+            if (target !== creature) {
+                return null;
+            }
+
+            const rival = rivalOf(owner);
+
+            const present = rival && [...rival.battlefield, ...rival.productionZone].some(card =>
+                card && card.name === params.rival && Number(card.health) > 0
+            );
+
+            return present ? { attack: params.attack ?? 0, health: params.health ?? 0 } : null;
+        }
+    };
+}
+
+// EVENTO (ID 110): convierte un contador en otro contador ("to") o en una estadística
+// permanente ("stat"), 1 a 1 (o según "ratio"). Pierde todo el contador de origen.
+// params: { from, to? | stat?, ratio?, zone? }
+function convertCounterTemplate(trigger) {
+    return {
+        trigger,
+
+        run({ owner, creature }, params) {
+
+            if (Number(creature.health) <= 0) {
+                return null;
+            }
+
+            if (params.zone && creature.boardZone !== params.zone) {
+                return null;
+            }
+
+            const amount = getCounter(creature, params.from);
+
+            if (!(amount > 0)) {
+                return null;
+            }
+
+            const gained = Math.floor(amount * (params.ratio ?? 1));
+            const lost = changeCounter(creature, params.from, -amount, { owner, source: creature });
+
+            if (!lost) {
+                return null;
+            }
+
+            const events = [{ ...lost, trigger }];
+
+            if (params.to) {
+                events.push(...(changeCounterWithReactions(owner, creature, params.to, gained, creature, trigger) ?? []));
+            } else if (params.stat) {
+
+                const changes = boostCreature(creature, { [params.stat]: gained });
+
+                if (Object.keys(changes).length > 0) {
+                    events.push({ type: "stats", trigger, playerId: owner.id, creature, source: creature, changes });
+                }
+            }
+
+            return events;
+        }
+    };
+}
+
 const TEMPLATES = {
     productionOnKill:   productionTemplate("onKill"),
     productionOnHit:    productionTemplate("onHit"),
@@ -2461,6 +2817,7 @@ const TEMPLATES = {
     statusForCounterBeforeAttack: statusForCounterBeforeAttackTemplate(),
     boostOnAllyCounterGain:       boostOnAllyCounterGainTemplate(),
     counterFromDamage:            counterFromDamageTemplate(),
+    counterFromDamageAfter: counterFromDamageTemplate("onHitResolved"),
     boostSummonedAlly:            boostSummonedAllyTemplate(),
     devourOnEnter: devourOnEnterTemplate(),
     stealCounterOnHit:      stealCounterOnHitTemplate(),
@@ -2471,6 +2828,25 @@ const TEMPLATES = {
     summonTerrainOnDeath:   summonTerrainOnDeathTemplate(),
     copyAbilityOnAllyDeath: copyAbilityOnAllyDeathTemplate(),
     damageTakenFlat:        damageTakenFlatTemplate(),
+    ignoreArmor:            ignoreArmorTemplate(),
+    boostOnRivalBleed:        boostOnRivalBleedTemplate(),
+    counterFloorOnEnterBoard: counterFloorTemplate("onEnterBoard"),
+    counterFloorOnEnterZone:  counterFloorTemplate("onEnterZone"),
+    counterFloorOnRoundEnd:   counterFloorTemplate("onRoundEnd"),
+    spendCounterForLanePartner: spendCounterForLanePartnerTemplate(),
+    bleedHeals:                 bleedHealsTemplate(),
+    splitDamage:                splitDamageTemplate(),
+    rivalAura:                  rivalAuraTemplate(),
+    counterOnDamaged:           counterSelfTemplate("onDamaged"),
+    convertCounterOnCombatStart: convertCounterTemplate("onCombatStart"),
+    convertCounterOnCombatEnd:  convertCounterTemplate("onCombatEnd"),
+    boostOnCombatEnd:           costBoostTemplate("onCombatEnd"),
+    boostEveryCombat: boostEveryCombatTemplate(),
+    transformIntoBoard: transformIntoBoardTemplate(),
+    ammoCraftBonus:     ammoCraftBonusTemplate(),
+    boostOnAnyTransform: costBoostTemplate("onAnyTransform"),
+    armorToAttackBeforeAttack: armorToAttackTemplate(),
+    randomProductionBoost:     randomProductionBoostTemplate("onProductionStart"),
 };
 
 // ---------------------------------------------------------
@@ -2485,9 +2861,12 @@ const CREATURE_ABILITIES = {
   3: [{ template: "periodicProduction", params: { resource: "metal", amount: 1, every: 2 } }],
   4:  [{ template: "peekDeck",   params: { stats: { health: 1 } } }],
   5: [{ template: "healthPerRound", params: { zone: "any", amount: -1 } }],
-  6: [{ template: "statusOnHit", params: { status: "stun", condition: "isCarnivore" } }],
+  6: [{ template: "boostOnEnterBoard", params: { targets: "self", counters: { armor: 3 } } }],
   7: [{ template: "grantProduction", params: { resource: "polymer", amount: 2, condition: "terrainActive" } }],
-  8: [{ template: "copyBoostOnEnter", params: { attack: 1, health: 1 } }],
+  8: [
+        { template: "copyBoostOnEnter", params: { attack: 1, health: 1 } },
+        { template: "statusOnHit", params: { status: "bleed", amount: 1, perCopy: true } }
+  ],
   9: [{ template: "productionOnHit", params: { resource: "meat",  amount: 1, secondResource: "berry", secondAmount: 1 } }],
   10: [{ template: "productionOnKill", params: { resource: "meat", amount: 2, secondResource: "hide", secondAmount: 1 } }],
   11: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetFamily: "Reptil", targetType: "Acuático", stats: { attack: 1, health: 1 } } }],
@@ -2511,9 +2890,12 @@ const CREATURE_ABILITIES = {
   26: [{ template: "partnerAura", params: { zone: "battlefield", partner: "Mammoth", attack: 4, health: 3 } }],
   27: [{ template: "copyBoostOnEnter", params: { attack: 3, health: 2 } }],
   28: [{ template: "rewardAllySpend", params: { resource: "egg", stats: { attack: 1, health: 1 } } }],
-  29: [{ template: "damageTaken",  params: { percent: 10 } }],
+  29: [{ template: "counterOnTurnEnd", params: { counter: "armor", amount: 2 } }],
   30: [{ template: "boostBeforeAttack", params: { cost: { egg: 1 }, condition: "willFight", targets: "self", stats: { attack: 1, health: 2 } } }],
-  31: [{ template: "damageDealt",  params: { percent: 50,  condition: "isAquatic" } }],
+  31: [
+        { template: "statusOnHit", params: { status: "bleed", amount: 5 } },
+        { template: "boostOnRivalBleed", params: { stats: { attack: 1 }, counters: { armor: 1 } } }
+  ],
   32: [{ template: "boostOnRoundEnd", params: { cost: { meat: 3 }, zone: "battlefield", targets: "allies", targetZone: "battlefield", includeSelf: true, stats: { health: 2 } } }],
   33: [{ template: "boostBeforeAttack", params: { cost: { egg: 1 }, condition: "willAttack", targets: "self", temporary: true, stats: { attack: 4 } } }],
   34: [{ template: "productionOnDeath", params: { resource: "polymer", amount: 3 } }],
@@ -2523,10 +2905,15 @@ const CREATURE_ABILITIES = {
   38: [{ template: "reflectDamage", params: { amount: 2 } }],
   39: [{ template: "productionOnDeath", params: { resource: "hide", amount: 5, secondResource: "meat", secondAmount: 4 } }],
   40: [{ template: "healthPerRound", params: { zone: "productionZone", amount: 1 } }],
-  41: [{ template: "damageTaken",  params: { percent: 50,  condition: "inProductionZone" }}],
+  41: [
+        { template: "damageTaken", params: { percent: 50, condition: "inProductionZone" } },
+        { template: "counterFloorOnEnterBoard", params: { counter: "armor", amount: 3, zone: "productionZone" } },
+        { template: "counterFloorOnEnterZone",  params: { counter: "armor", amount: 3, zone: "productionZone" } },
+        { template: "counterFloorOnRoundEnd",   params: { counter: "armor", amount: 3, zone: "productionZone" } }
+  ],
   42: [{ template: "boostOnCombatStart", params: { cost: { egg: 3 }, targets: "allies", targetDiet: 3, stats: { attack: 2, health: 2 } } }],
   43: [{ template: "conditionalProduction", params: { amount: 3, condition: "terrainActive" } }],
-  44: [{ template: "healthPerRound", params: { zone: "any", amount: -3 } }],
+  44: [{ template: "healthPerRound", params: { zone: "any", amount: -2 } }],
   45: [{ template: "counterPerAllyOnEnter", params: { counter: "adrenaline", perAlly: 2 } }],
   46: [{ template: "rarityLeader", params: { attack: 6, strict: true } }],
   47: [
@@ -2538,7 +2925,10 @@ const CREATURE_ABILITIES = {
   49: [{ template: "damageTaken", params: { percent: 50, condition: "lowerRarity" } }],
   50: [{ template: "boostOnKill", params: { survives: true, targets: "self", stats: { attack: 3, health: 3 } } }],
   51: [{ template: "statusOnHit", params: { status: "burn", amount: 4 } }],
-  52: [{ template: "productionOnHit", params: { resource: "meat",  amount: 3, secondResource: "hide", secondAmount: 2 } }],
+  52: [
+        { template: "counterFromDamageAfter", params: { counter: "armor", percent: 50 } },
+        { template: "boostOnKill", params: { survives: true, targets: "self", stats: { attack: 3 } } }
+  ],
   53: [{ template: "productionOnEnterBoard", params: { resource: "metal", amount: 1 } }],
   54: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetType: "Aéreo", stats: { health: 2 } } }],
   55: [{ template: "boostOnEnterBoard", params: { targets: "allies", targetZone: "any", targetType: "Aéreo", stats: { attack: 2 } } }],
@@ -2552,7 +2942,7 @@ const CREATURE_ABILITIES = {
   63: [{ template: "damageDealt",  params: { percent: 100, condition: "isDesert" } }],
   64: [{ template: "boostBeforeAttack", params: { condition: ["evenRound", "willAttack"], targets: "self", temporary: true, stats: { attack: 3, health: 3 } } }],
   65: [{ template: "statusOnHitBy", params: { status: "poison", amount: 2 } }],
-  66: [{ template: "poisonBoost", params: { amount: 1 } }],
+  66: [{ template: "poisonBoost", params: { amount: 2 } }],
   67: [{ template: "statusImmunity", params: { zone: "battlefield", statuses: ["burn", "freeze"] } }],
   68: [{ template: "redrawHand", params: { count: 5, perDrawn: [
         { match: { type: "Aéreo" },      stats: { health: 1 } },
@@ -2572,6 +2962,7 @@ const CREATURE_ABILITIES = {
   ],
   78: [
         { template: "statusOnHit", params: { status: "burn", amount: 2 } },
+        { template: "statusOnHit", params: { status: "bleed", amount: 3 } },
         { template: "statusOnHit", params: { status: "stun", condition: "isAerial" } }
   ],
   79: [
@@ -2612,7 +3003,7 @@ const CREATURE_ABILITIES = {
   95: [{ template: "counterOnLaneAlly", params: { counter: "adrenaline", amount: 1, zone: "productionZone" } }],
   96: [{ template: "boostOnDeath", params: { targets: "allies", targetZone: "any", targetFamily: "Mamífero", targetType: "Acuático", stats: { attack: 1, health: 1 } } }],
   97: [{ template: "statusOnHitBy", params: { status: "poison", amount: 1 } }],
-  98: [{ template: "statusForCounterBeforeAttack", params: { status: "stun", counter: "adrenaline", cost: 3 } }],
+  98: [{ template: "spendCounterForLanePartner", params: { spend: { counter: "adrenaline", amount: 6 }, grant: { counter: "armor", amount: 4 } } }],
   99: [{ template: "boostOnAllyCounterGain", params: { counter: "adrenaline", stats: { attack: 2 } } }],
   100: [{ template: "counterFromDamage", params: { counter: "adrenaline" } }],
   101: [{ template: "damageDealt",  params: { percent: 50, condition: "isTerrestrial" } }],
@@ -2620,10 +3011,38 @@ const CREATURE_ABILITIES = {
   103: [{ template: "stealCounterOnHit", params: { counter: "adrenaline" } }],
   104: [{ template: "summonInPlaceOnDeath", params: { creature: "Kaprosuchus", condition: "terrainActive" } }],
   105: [{ template: "devourOnEnter", params: { stats: { attack: 2, health: 2 } } }],
-  106: [{ template: "ignoreDefenses", params: {} }],
+  106: [
+    { template: "ignoreDefenses", params: {} },
+    { template: "ignoreArmor", params: {} }
+  ],
   107: [{ template: "copyAbilityOnAllyDeath", params: {} }],
   108: [{ template: "cornerHunter", params: {} }],
   109: [{ template: "summonTerrainOnDeath", params: { terrain: "Nube de Pólen" } }],
+  110: [
+        { template: "counterOnDamaged", params: { counter: "adrenaline", amount: 3 } },
+        { template: "convertCounterOnCombatStart", params: { from: "adrenaline", to: "armor" } },
+        { template: "convertCounterOnCombatEnd", params: { from: "armor", stat: "attack" } }
+  ],
+  111: [
+        { template: "splitDamage", params: {} },
+        { template: "boostOnCombatEnd", params: { targets: "self", stats: { attack: 2 } } }
+  ],
+  112: [
+        { template: "statusOnHitBy", params: { status: "bleed", amount: 2, target: "self" } },
+        { template: "bleedHeals", params: {} },
+        { template: "rivalAura", params: { rival: "Megalodon", attack: 4, health: 4 } }
+  ],
+  113: [{ template: "counterOnLaneAlly", params: { counters: { adrenaline: 2, armor: 1 }, zone: "productionZone" } }],
+  114: [{ template: "statusOnKilledBy", params: { status: "burn", amount: 3 } }],
+  115: [{ template: "transformIntoBoard", params: {} }],
+  116: [{ template: "ammoCraftBonus", params: { amount: 1 } }],
+  117: [{ template: "boostOnAnyTransform", params: { targets: "self", stats: { attack: 2, health: 2 } } }],
+  118: [{ template: "allyAura", params: { targets: ["Kentriodon"], attack: 2, health: 3 } }],
+  119: [
+        { template: "armorToAttackBeforeAttack", params: { temporary: false } },
+        { template: "statusOnHit", params: { status: "bleed", amount: 4, condition: "armorConverted" } }
+  ],
+  120: [{ template: "randomProductionBoost", params: { amount: 2 } }],
 
   //Ejemplos de Status
   //  99: [{ template: "statusOnHit", params: { status: "burn", amount: 3 } }],   // "Aplica 3 Quemadura al objetivo"
@@ -2637,6 +3056,15 @@ const CREATURE_ABILITIES = {
 
   //Ejemplo de bloqueo de daño sobrante
   //  99: [{ template: "blockOverkill", params: {} }],
+
+  //Ejemplo de aturdir si es carnívoro
+  //6: [{ template: "statusOnHit", params: { status: "stun", condition: "isCarnivore" } }],
+
+  //Ejemplo de reducción de daño porcentual
+  //29: [{ template: "damageTaken",  params: { percent: 10 } }],
+
+  //Ejemplo de gastar adrenalina para aplicar status
+  //98: [{ template: "statusForCounterBeforeAttack", params: { status: "stun", counter: "adrenaline", cost: 3 } }],
 };
 
 // Habilidades "continuas" de una criatura: las suyas + las que le da el Terreno activo.
@@ -2748,7 +3176,7 @@ function getAuraBonus(source, target, owner) {
 
 // Recalcula las auras del tablero de un jugador y aplica solo la diferencia.
 // "cause" es la criatura que provocó el cambio (por ejemplo, la que cayó).
-export function refreshAuras(owner, cause = null) {
+function refreshOwnAuras(owner, cause = null) {
 
     // Carril de cada criatura: lo necesitan las habilidades que actúan cuando ya no está en el tablero.
     for (const zone of [owner.battlefield, owner.productionZone]) {
@@ -2774,14 +3202,19 @@ export function refreshAuras(owner, cause = null) {
 
         // Sangrado: el aura no puede subirle la Salud (sí quitársela). Cuando se cura,
         // el siguiente refreshAuras le da lo que le faltó.
-        if (hasStatus(target, "bleed") && desired.health > getBonuses(target).aura.health) {
-            desired.health = getBonuses(target).aura.health;
-        }
+        // if (hasStatus(target, "bleed") && desired.health > getBonuses(target).aura.health) {
+        //     desired.health = getBonuses(target).aura.health;
+        // }
 
         for (const source of board) {
             const bonus = getAuraBonus(source, target, owner);
             desired.attack += bonus.attack;
             desired.health += bonus.health;
+        }
+
+        // Sangrado: el aura no puede subirle la Salud (sí quitársela).
+        if (healthBlocked(target) && desired.health > getBonuses(target).aura.health) {
+            desired.health = getBonuses(target).aura.health;
         }
 
         // Lo que ya tiene aplicado de antes.
@@ -2841,6 +3274,17 @@ export function refreshAuras(owner, cause = null) {
     return events;
 }
 
+// Refresca el tablero de "owner" y el del rival (hay auras que miran al contrario).
+export function refreshAuras(owner, cause = null) {
+
+    const rival = rivalOf(owner);
+
+    return [
+        ...refreshOwnAuras(owner, cause),
+        ...(rival ? refreshOwnAuras(rival, cause) : [])
+    ];
+}
+
 export const getAttackBonus = (creature, ctx) =>
     sumPassiveHook(creature, "modifyAttack", ctx);
 
@@ -2849,7 +3293,7 @@ export const getHealthBonus = (creature, ctx) => {
     const bonus = sumPassiveHook(creature, "modifyHealth", ctx);
 
     // Sangrado: los bonos positivos no cuentan.
-    return hasStatus(creature, "bleed") ? Math.min(0, bonus) : bonus;
+    return healthBlocked(creature) ? Math.min(0, bonus) : bonus;
 };
 
 export const getProductionBonus = (creature, ctx) =>
@@ -2893,5 +3337,23 @@ export const getGrantedProduction = (creature, ctx) =>
 export const ignoresDefenses = (creature, ctx) =>
     sumPassiveHook(creature, "modifyIgnoreDefenses", ctx) > 0;
 
+export const ignoresArmor = (creature, ctx) =>
+    sumPassiveHook(creature, "modifyIgnoreArmor", ctx) > 0;
+
 export const huntsCorners = (creature, ctx) =>
     sumPassiveHook(creature, "modifyCornerHunter", ctx) > 0;
+
+// ID 112: el Sangrado no le impide ganar Salud y, al tickear, se la suma.
+export const bleedHeals = (creature, ctx) => sumPassiveHook(creature, "modifyBleedHeals", ctx) > 0;
+
+// ¿El Sangrado le impide ganar Salud ahora mismo?
+export const healthBlocked = (creature) => hasStatus(creature, "bleed") && !bleedHeals(creature);
+
+// ID 111: su golpe se reparte entre el objetivo y la carta de detrás (o el jugador).
+export const splitsDamage = (creature, ctx) => sumPassiveHook(creature, "modifySplitDamage", ctx) > 0;
+
+// Munición extra por criatura con ID 116 en el tablero de "owner".
+export const getAmmoCraftBonus = (owner) =>
+    [...owner.battlefield, ...owner.productionZone]
+        .filter(card => card && Number(card.health) > 0)
+        .reduce((sum, card) => sum + sumPassiveHook(card, "modifyAmmoCraft", { owner }), 0);

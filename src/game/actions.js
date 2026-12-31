@@ -8,7 +8,7 @@
 import {
     startTaming, continueTaming, placeTamedCreature, placeFirstCreature, placeTerrain,
     craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility,
-    useGrinder, resolveDevour, resolveSearch, surrender
+    useGrinder, resolveDevour, resolveSearch, resolveRecover, surrender
 } from "./setupGame.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
@@ -72,7 +72,7 @@ export function applyAction(gameState, action) {
 
         case "activate": {
             const carrier = player[action.carrier?.zone]?.[action.carrier?.slot];
-            result = useActiveAbility(gameState, carrier);
+            result = useActiveAbility(gameState, carrier, action.target ?? null);
             break;
         }
 
@@ -96,6 +96,10 @@ export function applyAction(gameState, action) {
             result = resolveSearch(gameState, action.indexes ?? []);
             break;
 
+        case "recover":
+            result = resolveRecover(gameState, action.indexes ?? []);
+            break;
+
         case "surrender":
             result = surrender(gameState);
             break;
@@ -106,6 +110,9 @@ export function applyAction(gameState, action) {
             }
             if (gameState.currentPlayer.pendingSearch) {
                 return { ok: false, result: { success: false, message: "Primero elige las cartas que buscas en tu Mazo." } };
+            }
+            if (gameState.currentPlayer.pendingRecover) {
+                return { ok: false, result: { success: false, message: "Primero elige las cartas que rescatas del Cementerio." } };
             }
             result = endPlayerTurn(gameState);
             return { ok: true, result };

@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { getSocket, disconnectSocket, request } from "../network";
 import { DECK_OPTIONS } from "../decks";
 import { listDecks, validateDeck } from "../deckStore.js";
+import { gameVersion } from "./menuScene.js";
 import { loadCreatures } from "../creatures/loadCreatures.js";
 import { loadUtilities } from "../utilities/loadUtilities.js";
 
@@ -67,7 +68,7 @@ export class OnlineScene extends Phaser.Scene {
             fontSize: "14px"
         }).setOrigin(0.5);
 
-        this.add.text(60, 880, "V 0.5", {
+        this.add.text(60, 880, gameVersion, {
             fontSize: "24px",
             color: "#ffffff",
             fontStyle: "bold"

@@ -129,7 +129,7 @@ export function removeStatus(creature, status, owner = null) {
 // Cobra y avanza los estados de una criatura al terminar la secuencia de combate.
 //   thawedByCombat: estaba congelada al empezar el combate y recibió daño en él.
 // Cambia la Salud de la carta pero NO la retira: eso lo decide quien la llama.
-export function advanceStatuses(creature, owner, { thawedByCombat = false } = {}) {
+export function advanceStatuses(creature, owner, { thawedByCombat = false, bleedHeals = false } = {}) {
 
     const statuses = creature.statuses;
 
@@ -181,11 +181,17 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false } = {}
     // Sangrado: siempre 1 de daño por ronda; el contador baja 1 y se va al llegar a 0.
     if (statuses.bleed > 0) {
 
-        creature.health = Number(creature.health) - 1;
-        statuses.bleed -= 1;
-        tookDamage = true;
-
-        events.push(statusEvent("tick", "bleed", creature, owner, { amount: 1, remaining: statuses.bleed }));
+        if (bleedHeals) {
+            // ID 112: el Sangrado le suma Salud (y no la descongela).
+            creature.health = Number(creature.health) + 1;
+            statuses.bleed -= 1;
+            events.push(statusEvent("tick", "bleed", creature, owner, { amount: 1, remaining: statuses.bleed, heal: true }));
+        } else {
+            creature.health = Number(creature.health) - 1;
+            statuses.bleed -= 1;
+            tookDamage = true;
+            events.push(statusEvent("tick", "bleed", creature, owner, { amount: 1, remaining: statuses.bleed }));
+        }
 
         if (statuses.bleed === 0) {
             events.push(statusEvent("remove", "bleed", creature, owner, { amount: 0 }));

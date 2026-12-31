@@ -1,0 +1,137 @@
+===NUEVO PROBLEMA DE ESTADO: SANGRADO===
+
+Daño débil pero constante conforme sucede la partida, y con la ventaja de evitar recuperar salud por cualquier medio.
+
+===NUEVO COMPLEMENTO DE COMBATE: ARMADURA===
+
+Absorbe el daño dirigido hacia la criatura hasta perder todo su valor.
+
+===NUEVAS CARTAS===
+
+Criaturas:
+Acrocanthosaurus - Legendaria
+Hatzegopteryx - Legendaria
+Livyatan - Legendaria
+Acrophyseter - Épica
+Basilosaurus - Épica
+Archelon - Rara
+Callichimaera - Rara
+Saurichthys - Rara
+Sunfish - Poco Común
+Listridon - Poco Común
+Lutra Affinis - Común
+
+Terrenos:
+Paleoceno - Épica
+Pérmico - Rara
+
+Eventos:
+Panspermia - Legendaria
+Partenogénesis - Épica
+Bioluminiscencia - Rara
+Explosión del Cámbrico - Poco Común
+
+Consumibles:
+Boleadoras - Poco Común
+
+===CAMBIOS GENERALES===
+
+-Ahora los Problewmas de Estado y los Complementos de Combate estarán en lados diferentes de la carta.
+
+Rotación de cartas
+-Fuera: Diplodocus y Kentrosaurus.
+-Vuelven: Compsognathus, Thylacoleo, Stegosaurus, Megalodon y Mosasaurus.
+
+===CAMBIOS DE BALANCE===
+
+Megalodon
+-Vuelve a la rotación.
+-Rareza Épica > Legendaria.
+-Salud 5 > 8.
+-Ataque 6 > 7.
+-Inconsciencia 55 > 120.
+-Producción
+    -Carne 2 > 3.
+    -Polímero 0 > 3.
+-Habilidad: Aumenta +50% [Daño] contra objetivos [Acuáticos] > Aplica 5 [Sangrado] al objetivo. Cuando cualquier carta rival recibe daño de [Sangrado] aumenta +1 [Ataque] y [Armadura].
+
+Thylacoleo
+-Vuelve a la rotación.
+-Rareza Rara > Épica.
+-Salud 6 > 7.
+-Inconsciencia 55 > 80.
+-Habilidad: Aplica 2 [Quemadura] al objetivo, si es [Aéreo] también lo [Aturde] > Aplica 3 [Sangrado] y 2 [Quemadura] al objetivo, si es [Aéreo] también lo [Aturde].
+
+Stegosaurus
+-Vuelve a la rotación.
+-Ataque 3 > 4.
+-Inconsciencia 55 > 60.
+-Habilidad: Reduce -10% [Daño] recibido > Al terminar turno aumenta +2 [Armadura].
+
+Mosasaurus
+-Vuelve a la rotación.
+-Salud 10 > 9.
+-Ataque 6 > 7.
+-Habilidad: Produce 3 [Carne] y 2 [Piel] al golpear a un enemigo > Aumenta [Armadura] equivalente al 50% del [Daño] infligido. Al debilitar aumenta +3 [Ataque].
+
+Compsognathus
+-Vuelve a la rotación.
+-Habilidad: Aumenta +1 [Salud] y [Ataque] por cada [Compsognathus] aliado en el tablero > Aumenta +1 [Salud] y [Ataque] por cada [Compsognathus] aliado en el tablero. Aplica [Sangrado] por cada [Compsognathus] aliado adicional.
+
+Muttaburrasaurus
+-Inconsciencia 50 > 60.
+-Habilidad: Antes de atacar consume 3 [Adrenalina] para [Aturdir] al objetivo > Antes del combate consume 6 [Adrenalina] para aumentar +4 [Armadura] a su compañero de carril.
+
+Triceratops
+-Inconsciencia 30 > 35.
+-Habilidad: Al golpear a un [Carnívoro] aplica [Aturdimiento] > Al colocarse en el tablero aumenta +3 [Armadura].
+
+Liopleurodon
+-Salud 9 > 8.
+-Habilidad: Pierde -3 [Salud] al final de la ronda > Pierde -2 [Salud] al final de la ronda.
+
+Parasaurolophus
+-Salud 2 > 3.
+-Inconsciencia 10 > 15.
+
+Terror Bird
+-Salud 3 > 4.
+-Ataque 3 > 4.
+-Habilidad: Ignora habilidades defensivas al golpear > Ignora habilidades defensivas y la armadura del objetivo.
+
+Diplocaulus
+-Inconsciencia 15 > 25.
+-Habilidad: Aumenta +1 a los efectos de [Veneno] de los aliados > Aumenta +2 a los efectos de [Veneno] de los aliados.
+
+Arctodus
+-Habilidad: Reduce -50% [Daño] recibido al mantenerse en [Zona de Producción] > Mantiene 3 [Armadura] y reduce -50% [Daño] recibido al mantenerse en [Zona de Producción].
+
+Pegomastax
+-Dieta Herbívoro > Ovívoro.
+
+Brontosaurus
+-Hábitat Pradera > Secuoyas.
+
+Deinosuchus
+-Inconsciencia 140 > 165.
+
+Haast Eagle
+-Inconsciencia 40 > 30.
+
+Heracles Parrot
+-Inconsciencia 40 > 35.
+
+Jurásico
+-Rareza Épica > Rara.
+-Costo 4 > 3.
+
+Silúrico
+-Rareza Rara > Poco Común.
+-Costo 3 > 2,
+
+Pangea
+-Efecto: [Dinosaurios] aumentan +3 [Salud] > [Dinosaurios], [Sinápsidos] y [Reptiles] aumentan +3 [Salud].
+
+===CORRECCIÓN DE ERRORES===
+
+-Arreglado un error de incremento de estadísticas por parte de los terrenos.

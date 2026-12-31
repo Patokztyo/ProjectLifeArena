@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { DECK_OPTIONS } from "../decks";
 import { listDecks, validateDeck } from "../deckStore.js";
+import { gameVersion } from "./menuScene.js";
 import { loadCreatures } from "../creatures/loadCreatures.js";
 import { loadUtilities } from "../utilities/loadUtilities.js";
 
@@ -46,7 +47,7 @@ export class NameScene extends Phaser.Scene {
         this.createButton(800, 650, "COMENZAR", true, () => this.startGame());
         this.createButton(800, 725, "VOLVER", false, () => this.scene.start("MenuScene"));
 
-        this.add.text(60, 880, "V 0.5", {
+        this.add.text(60, 880, gameVersion, {
             fontSize: "24px",
             color: "#ffffff",
             fontStyle: "bold"

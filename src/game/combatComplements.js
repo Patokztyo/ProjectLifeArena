@@ -16,11 +16,12 @@
 // ---------------------------------------------------------
 
 export const COUNTER_RULES = {
-    adrenaline: { label: "Adrenalina" }
+    adrenaline: { label: "Adrenalina" },
+    armor:      { label: "Armadura" }
 };
 
 export function getCounters(creature) {
-    creature.counters ??= { adrenaline: 0 };
+    creature.counters ??= { adrenaline: 0, armor: 0 };
     return creature.counters;
 }
 
@@ -76,6 +77,25 @@ export const addCounter = (creature, counter, amount, options) =>
 
 export const removeCounter = (creature, counter, amount, options) =>
     changeCounter(creature, counter, -Math.abs(Number(amount)), options);
+
+// ---------- Armadura ----------
+
+// Un golpe contra una criatura: la Armadura absorbe primero (menos la parte "piercing",
+// que la ignora). Gasta la Armadura y devuelve cuánto absorbió y cuánto pasa a la Salud.
+// NO toca la Salud: quien la llama resta "toHealth".
+export function absorbWithArmor(creature, damage, piercing = 0) {
+
+    const total = Math.max(0, Math.trunc(Number(damage)) || 0);
+    const ignored = Math.min(total, Math.max(0, Math.trunc(Number(piercing)) || 0));
+    const armor = getCounter(creature, "armor");
+    const absorbed = Math.min(armor, total - ignored);
+
+    if (absorbed > 0) {
+        creature.counters.armor = armor - absorbed;
+    }
+
+    return { absorbed, toHealth: total - absorbed };
+}
 
 // ---------- Salida del tablero ----------
 

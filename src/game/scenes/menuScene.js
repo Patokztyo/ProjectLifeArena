@@ -1,4 +1,7 @@
 import Phaser from "phaser";
+
+export const gameVersion = "V 0.6";
+
 // Todas las notas de parche de la carpeta, de la versión más nueva a la más vieja.
 const changelogFiles = import.meta.glob("../changelogs/*.txt", {
     query: "?raw",
@@ -41,7 +44,7 @@ export class MenuScene extends Phaser.Scene {
             this.scene.start("DeckBuilderScene");
         });
 
-        this.add.text(60, 880, "V 0.5", {
+        this.add.text(60, 880, gameVersion, {
             fontSize: "24px",
             color: "#ffffff",
             fontStyle: "bold"

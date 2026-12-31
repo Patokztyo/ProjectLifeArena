@@ -1,5 +1,6 @@
 Pendientes
-Recalcular el combate tras efectuar la acción e cada carril.
+-Recalcular el combate tras efectuar la acción e cada carril.
+-Probar funcionalidad del Mosasaurus.
 
 Roadmap
 -Jugar contra CPU.
@@ -9,5 +10,3 @@ Conceptos
 -Multiplicador de recursos en base a la ronda y al recurso consumido.
 -Log de opciones por turno.
 -Buscar una forma de ganar más rápido en late game.
--Mecánica de Sangrado (statusEffect).
--Mecánica de Armadura (combatComplements).

@@ -13,7 +13,7 @@ export const DECK_RULES = {
     maxCards: 60,
     maxUtilities: 6,
     maxCopiesUtility: 2,
-    copiesByRarity: { 0: 3, 1: 3, 2: 3, 3: 2, 4: 1 },
+    copiesByRarity: { 0: 6, 1: 5, 2: 4, 3: 3, 4: 1 },
     maxByRarity: rarityDistribution,
     requireAllResources: true,
     maxNameLength: 20,

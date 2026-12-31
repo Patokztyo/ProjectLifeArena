@@ -15,12 +15,13 @@ import {
     refreshAuras, getTemporaryAttack, expireTemporaryBonuses, getReflectDamage,
     ignoresBattlefield, hasAbilityTemplate, blocksOverkill, getAbilityParams,
     triggerTerrain, getResourceProductionBonus, getGrantedProduction, canBeDevoured,
-    boostCreature, ignoresDefenses, huntsCorners, getDamageTakenFlat
+    boostCreature, ignoresDefenses, huntsCorners, getDamageTakenFlat, ignoresArmor,
+    splitsDamage, healthBlocked, bleedHeals, linkPlayers, transformWithEvents, getAmmoCraftBonus
 } from "./abilities";
 import { runUtilityEffects, utilityNeedsTarget, utilityBlocked } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, hasStatus, clearStatuses, advanceStatuses } from "./statusEffects";
 import { random, setSeed } from "./random.js";
-import { clearCounters, takeDeathCounters } from "./combatComplements.js";
+import { clearCounters, takeDeathCounters, getCounter, absorbWithArmor } from "./combatComplements.js";
 
 const RESOURCE_ORDER = [
     "wood",
@@ -47,6 +48,8 @@ export async function gameStart({ seed = null, firstPlayerIndex: forcedFirst = n
     const player2 = createPlayer(2);
 
     const players = [player1, player2];
+
+    linkPlayers(player1, player2);
 
     // 2. Cargar criaturas y objetos fabricables
     const creatures = await loadCreatures();
@@ -222,8 +225,10 @@ export function getCreatureProduction(creature, owner, { ignoreStun = false } = 
             ? base + bonus + getResourceProductionBonus(creature, { owner, resource })
             : base;
 
-        // ...salvo los recursos que una habilidad le otorga (ID 7).
-        return improved + getGrantedProduction(creature, { owner, resource });
+        // ...salvo los recursos que una habilidad le otorga (ID 7) y el bono permanente (ID 120).
+        return improved
+            + getGrantedProduction(creature, { owner, resource })
+            + Number(creature.productionBonus?.[index] ?? 0);
     });
 }
 
@@ -277,6 +282,18 @@ function producesResources(item) {
 // Entregar los recursos al comienzo del turno
 export function turnProduction(player) {
 
+    const abilityEvents = [];
+
+    // Habilidades "antes de producir" (ID 120): cuentan en la producción de esta ronda.
+    for (const creature of [...player.productionZone, ...player.battlefield].filter(Boolean)) {
+
+        if (isStunned(creature)) {
+            continue;
+        }
+
+        abilityEvents.push(...triggerAbilities(creature, "onProductionStart", { owner: player }));
+    }
+
     // Actualizar la producción total
     calculateProduction(player);
 
@@ -293,9 +310,7 @@ export function turnProduction(player) {
         }
     }
 
-    // Habilidades que producen al entregar los recursos (ID 3)
-    const abilityEvents = [];
-
+    // Habilidades "al entregar la producción" (ID 3, 74): después de la producción base.
     for (const creature of [...player.productionZone, ...player.battlefield].filter(Boolean)) {
 
         if (isStunned(creature)) {
@@ -450,7 +465,21 @@ export function sacrificeAlly(gameState, carrier, target) {
 }
 
 // Habilidades activas SIN objetivo: se usan con un clic en la criatura (ID 4 y 68).
-const ACTIVE_TEMPLATES = ["redrawHand", "peekDeck"];
+const ACTIVE_TEMPLATES = ["redrawHand", "peekDeck", "transformIntoBoard"];
+
+// Criaturas del tablero (de ambos jugadores) a las que "carrier" puede transformarse (ID 115).
+export function transformTargets(gameState, carrier) {
+
+    return gameState.players
+        .flatMap(boardCreatures)
+        .filter(card =>
+            card !== carrier &&
+            Number(card.health) > 0 &&
+            card.name !== carrier.name &&
+            Number(card.rarity) <= Number(carrier.rarity) &&
+            gameState.creatures.some(form => form.name === card.name)
+        );
+}
 
 // Nombre de la plantilla activa (sin objetivo) de una criatura, o null.
 export function activeTemplateOf(creature) {
@@ -481,6 +510,10 @@ export function checkActiveAbility(gameState, creature) {
 
     if (template === "redrawHand" && player.hand.length + player.deck.length === 0) {
         return "No tienes cartas en la mano ni en el mazo.";
+    }
+
+    if (template === "transformIntoBoard" && transformTargets(gameState, creature).length === 0) {
+        return "No hay ninguna criatura a la que puedas transformarte.";
     }
 
     return null;
@@ -527,7 +560,7 @@ function resolveBoardTarget(gameState, ref) {
 
 // Usa la habilidad activa de una criatura (ID 4: ver el Mazo / ID 68: renovar la mano).
 // La mejora de estadísticas solo la recibe la criatura que la activó.
-export function useActiveAbility(gameState, carrier) {
+export function useActiveAbility(gameState, carrier, targetRef = null) {
 
     const player = gameState.currentPlayer;
     const blocked = checkActiveAbility(gameState, carrier);
@@ -537,6 +570,28 @@ export function useActiveAbility(gameState, carrier) {
     }
 
     const template = activeTemplateOf(carrier);
+
+    if (template === "transformIntoBoard") {
+
+        const target = resolveBoardTarget(gameState, targetRef);
+
+        if (!target || !transformTargets(gameState, carrier).includes(target)) {
+            return { success: false, message: "Elige una criatura válida (Rareza igual o menor y otro nombre)." };
+        }
+
+        player.activeUsed ??= {};
+        player.activeUsed[template] = true;
+
+        const form = gameState.creatures.find(card => card.name === target.name);
+
+        return {
+            success: true,
+            template,
+            carrier,
+            abilityEvents: transformWithEvents(gameState, carrier, form, "onActivate"),
+            message: `${carrier.name} se transformó en ${form.name}.`
+        };
+    }
 
     // Una vez por turno, por jugador y por habilidad (se reinicia en startTurn).
     player.activeUsed ??= {};
@@ -994,7 +1049,7 @@ export function resolveDevour(gameState, handIndex = null) {
     for (const key of ["attack", "health"]) {
         const amount = Number(stats?.[key]) || 0;
 
-        if (key === "health" && amount > 0 && hasStatus(carrier, "bleed")) {
+        if (key === "health" && amount > 0 && healthBlocked(carrier)) {
             continue;   // Sangrado: no puede ganar Salud
         }
 
@@ -1047,6 +1102,38 @@ export function resolveSearch(gameState, indexes = []) {
     player.drawnThisTurn = found;
 
     return { success: true, found, abilityEvents: [] };
+}
+
+// Acción "recover" (evento ID 25): indexes = posiciones del Cementerio que vuelven al Mazo.
+export function resolveRecover(gameState, indexes = []) {
+
+    const player = gameState.currentPlayer;
+    const pending = player?.pendingRecover;
+
+    if (!pending) {
+        return { success: false, message: "No hay nada que rescatar." };
+    }
+
+    const unique = [...new Set(indexes)];
+
+    const valid = unique.length === indexes.length &&
+        unique.length <= pending.count &&
+        unique.every(index => Number.isInteger(index) && index >= 0 && index < player.graveyard.length);
+
+    if (!valid) {
+        return { success: false, message: "Selección no válida." };
+    }
+
+    const recovered = indexes.map(index => player.graveyard[index]);
+
+    [...indexes].sort((a, b) => b - a).forEach(index => player.graveyard.splice(index, 1));
+
+    player.deck.push(...recovered);
+    shuffle(player.deck);   // con random(): igual en online
+
+    player.pendingRecover = null;
+
+    return { success: true, recovered, abilityEvents: [] };
 }
 
 // Coloca a las cartas devoradas cuya devoradora cayó. Agrega los eventos a abilityEvents.
@@ -1220,6 +1307,7 @@ export function activateUtility(gameState, handIndex, targetRef = null) {
 
     const abilityEvents = runUtilityEffects(gameState, player, card, {
         summonTerrain: name => summonTerrain(gameState, player, name),
+        summonCreature: (name, slot) => summonCreature(gameState, player, name, slot),
         target,
         redrawHand: count => (drawn = redrawPlayerHand(player, count))
     });
@@ -1537,6 +1625,13 @@ export function moveCreature(gameState, from, to) {
     // Las auras dependen de la zona (Megaraptor, Shastasaurus, ID 26...).
     const abilityEvents = refreshAuras(player);
 
+    // Habilidades "al entrar a una zona" (ID 41).
+    for (const card of [creature, other]) {
+        if (card && Number(card.health) > 0) {
+            abilityEvents.push(...triggerAbilities(card, "onEnterZone", { gameState, owner: player }));
+        }
+    }
+
     return {
         success: true,
         creature,
@@ -1626,7 +1721,15 @@ function planAttacks(gameState) {
     const counterattacks = [];
     const retaliations = [];
     const reflections = [];
+    const spills = [];
     const creatureDamage = new Map();
+    const piercingDamage = new Map();   // daño que ignora la Armadura, por víctima
+
+    const addPiercing = (victim, pierces, amount) => {
+        if (pierces && amount > 0) {
+            piercingDamage.set(victim, (piercingDamage.get(victim) || 0) + amount);
+        }
+    };
     const playerDamage = new Map();
     const retaliationCount = new Map();
 
@@ -1649,7 +1752,7 @@ function planAttacks(gameState) {
         }
     }
 
-    const baseHealth = creature => effectiveHealth(creature, ownerOf.get(creature));
+    const baseHealth = creature => effectiveHealth(creature, ownerOf.get(creature)) + getCounter(creature, "armor");
     const isAlive = creature => (projectedHealth.get(creature) ?? baseHealth(creature)) > 0;
     const registerDamage = (creature, amount) => {
         projectedHealth.set(creature, (projectedHealth.get(creature) ?? baseHealth(creature)) - amount);
@@ -1707,6 +1810,8 @@ function planAttacks(gameState) {
                         )
                         : 0;
 
+                    const counterPierces = ignoresArmor(target, { owner: defender });
+
                     if (counterDamage > 0) {
 
                         // Salud que realmente pierde (no más de la que le queda).
@@ -1720,6 +1825,8 @@ function planAttacks(gameState) {
                             (creatureDamage.get(attackingCreature) || 0) + counterDamage
                         );
 
+                        addPiercing(attackingCreature, counterPierces, counterDamage);
+
                         registerDamage(attackingCreature, counterDamage);
 
                         add(counterattacks, {
@@ -1727,6 +1834,7 @@ function planAttacks(gameState) {
                             defenderPlayer: defender.id,
                             target: attackingCreature,
                             targetPlayer: attacker.id,
+                            piercesArmor: counterPierces,
                             damage: counterDamage,
                             healthRemoved: counterRemoved
                         });
@@ -1746,11 +1854,18 @@ function planAttacks(gameState) {
                 }
             }
 
+            // ID 111: reparte su Ataque entre el objetivo y la carta de detrás (o el jugador).
+            const splits = targetType !== "player" && splitsDamage(attackingCreature, { owner: attacker });
+            const mainAttack = splits ? Math.ceil(attack / 2) : attack;
+            const spillAttack = splits ? Math.floor(attack / 2) : 0;
+
             const damage = calculateHitDamage(
-                attack, attackingCreature, attacker,
+                mainAttack, attackingCreature, attacker,
                 targetType === "player" ? null : target,
                 defender
             );
+
+            const attackPierces = ignoresArmor(attackingCreature, { owner: attacker });
 
             // Salud que realmente se le resta al objetivo (no más de la que le queda).
             let healthRemoved = damage;
@@ -1769,6 +1884,7 @@ function planAttacks(gameState) {
                 target,
                 targetType,
                 targetSlot: targetType === "player" ? null : targetSlot,
+                piercesArmor: attackPierces,
                 damage,
                 healthRemoved
             });
@@ -1811,6 +1927,8 @@ function planAttacks(gameState) {
 
                 creatureDamage.set(target, (creatureDamage.get(target) || 0) + damage);
 
+                addPiercing(target, attackPierces, damage);
+
                 registerDamage(target, damage);
 
                 add(hits, {
@@ -1834,11 +1952,15 @@ function planAttacks(gameState) {
 
                     registerDamage(attackingCreature, reflected);
 
+                    const reflectPierces = ignoresArmor(target, { owner: defender });
+                    addPiercing(attackingCreature, reflectPierces, reflected);
+
                     add(reflections, {
                         defender: target,
                         defenderPlayer: defender.id,
                         target: attackingCreature,
                         targetPlayer: attacker.id,
+                        piercesArmor: reflectPierces,
                         damage: reflected
                     });
 
@@ -1849,6 +1971,42 @@ function planAttacks(gameState) {
                         damage: reflected
                     });
                 }
+
+                if (spillAttack > 0) {
+
+                    const behind = targetType === "battlefield" ? defender.productionZone[targetSlot] : null;
+                    const spillTarget = behind && isAlive(behind) ? behind : null;
+
+                    const spillDamage = calculateHitDamage(
+                        spillAttack, attackingCreature, attacker, spillTarget, defender
+                    );
+
+                    if (spillTarget) {
+
+                        creatureDamage.set(spillTarget, (creatureDamage.get(spillTarget) || 0) + spillDamage);
+                        addPiercing(spillTarget, attackPierces, spillDamage);
+                        registerDamage(spillTarget, spillDamage);
+
+                        add(hits, {
+                            source: attackingCreature,
+                            sourceOwner: attacker,
+                            victim: spillTarget,
+                            damage: spillDamage
+                        });
+
+                    } else {
+                        playerDamage.set(defender, (playerDamage.get(defender) || 0) + spillDamage);
+                    }
+
+                    add(spills, {
+                        attacker: attackingCreature,
+                        attackerPlayer: attacker.id,
+                        target: spillTarget ?? defender,
+                        targetType: spillTarget ? "creature" : "player",
+                        piercesArmor: attackPierces,
+                        damage: spillDamage
+                    });
+                }
             }
         }
     }
@@ -1857,13 +2015,13 @@ function planAttacks(gameState) {
     // atacante se conserva la secuencia de golpe, contraataque y reflejo).
     const byOrder = (a, b) => a.order - b.order;
 
-    for (const list of [attacks, hits, counterattacks, retaliations, reflections]) {
+    for (const list of [attacks, hits, counterattacks, retaliations, reflections, spills]) {
         list.sort(byOrder);
     }
 
     return {
-        attacks, hits, counterattacks, retaliations, reflections,
-        creatureDamage, playerDamage, retaliationCount
+        attacks, hits, counterattacks, retaliations, reflections, spills,
+        creatureDamage, playerDamage, retaliationCount, piercingDamage
     };
 }
 
@@ -1897,6 +2055,12 @@ function getEngagements(plan) {
 
     for (const reflection of plan.reflections) {
         willBeHit.add(reflection.target);
+    }
+
+    for (const spill of plan.spills) {
+        if (spill.targetType === "creature") {
+            willBeHit.add(spill.target);
+        }
     }
 
     return { willAttack, willBeHit };
@@ -1965,15 +2129,29 @@ function resolveOverkill(gameState, defeatedCreatures, abilityEvents) {
             continue;
         }
 
-        back.health = Number(back.health) - passedDamage;
+        // La Armadura absorbe primero (salvo que el golpe original la ignore).
+        const piercesArmor = Boolean(defeat.killer) &&
+            ignoresArmor(defeat.killer, { owner: defeat.killerOwner });
+
+        const { absorbed, toHealth } = absorbWithArmor(back, passedDamage, piercesArmor ? passedDamage : 0);
+
+        back.health = Number(back.health) - toHealth;
 
         overflows.push({
             from: defeat.creature,
             playerId: owner.id,
             targetType: "creature",
             target: back,
-            damage: passedDamage
+            damage: passedDamage,
+            armorAbsorbed: absorbed
         });
+
+        // Sobrevivió: el sobrante no la derrota.
+        if (Number(back.health) > 0) {
+            abilityEvents.push(...triggerAbilities(back, "onDamaged", { gameState, owner, source: defeat.killer ?? null, damage: passedDamage })
+                .map(event => ({ ...event, damageSource: "combat" })));
+            continue;
+        }
 
         // ¿Evita caer? (no, si el golpe original era de una criatura con el ID 106)
         const pierced = Boolean(defeat.killer) &&
@@ -2056,7 +2234,9 @@ function resolveAdrenaline(gameState, defeatedCreatures, abilityEvents) {
         // condicionadas al atacante (Brontosaurus) no aplican. Las demás sí.
         const damage = calculateHitDamage(adrenaline, null, carrierOwner, killer, killerOwner);
 
-        killer.health = Number(killer.health) - damage;
+        const { absorbed, toHealth } = absorbWithArmor(killer, damage);
+
+        killer.health = Number(killer.health) - toHealth;
 
         const hit = {
             carrier: defeat.creature,
@@ -2065,12 +2245,15 @@ function resolveAdrenaline(gameState, defeatedCreatures, abilityEvents) {
             targetPlayerId: killerOwner.id,
             adrenaline,
             damage,
+            armorAbsorbed: absorbed,
             defeated: false
         };
 
         hits.push(hit);
 
         if (killer.health > 0) {
+            abilityEvents.push(...triggerAbilities(killer, "onDamaged", { gameState, owner: killerOwner, source: defeat.creature, damage })
+                .map(event => ({ ...event, damageSource: "combat" })));
             continue;
         }
 
@@ -2184,8 +2367,8 @@ export function resolveBattlefieldCombat(gameState) {
 
     // 3. Plan real, con las estadísticas ya mejoradas.
     const {
-        attacks, hits, counterattacks, retaliations, reflections,
-        creatureDamage, playerDamage, retaliationCount
+        attacks, hits, counterattacks, retaliations, reflections, spills,
+        creatureDamage, playerDamage, retaliationCount, piercingDamage
     } = planAttacks(gameState);
 
     // Habilidades "al golpear": una vez por cada ataque que conecta.
@@ -2239,22 +2422,87 @@ export function resolveBattlefieldCombat(gameState) {
         }));
     }
 
-    // Salud antes del daño, para saber quién dio el golpe final.
+    // Salud + Armadura antes del daño, para saber quién dio el golpe final.
     const startHealth = new Map(
-        [...creatureDamage.keys()].map(creature => [creature, Number(creature.health)])
+        [...creatureDamage.keys()].map(creature => [
+            creature,
+            Number(creature.health) + getCounter(creature, "armor")
+        ])
     );
 
-    // Aplicar daño a todas las criaturas simultáneamente.
+    // Armadura de cada golpeada antes de absorber (la interfaz la usa para animar).
+    const armorBefore = new Map(
+        [...creatureDamage.keys()].map(creature => [creature, getCounter(creature, "armor")])
+    );
+
+    // Aplicar daño a todas las criaturas simultáneamente: la Armadura absorbe primero.
     for (const [creature, damage] of creatureDamage) {
 
-        creature.health =
-            Number(creature.health) - damage;
+        const { toHealth } = absorbWithArmor(creature, damage, piercingDamage.get(creature) ?? 0);
+
+        creature.health = Number(creature.health) - toHealth;
     }
 
     // Aplicar daño directo a los jugadores.
     for (const [player, damage] of playerDamage) {
 
         player.health -= damage;
+    }
+
+    // Habilidades "tras aplicar el daño" (ID 52): lo ganado ya no se gasta con este mismo golpe.
+    // Si la portadora cayó en este combate, no gana nada.
+    const resolvedHits = [
+        ...attacks
+            .filter(attack => attack.damage > 0)
+            .map(attack => ({
+                creature: attack.attacker,
+                ownerId: attack.attackerPlayer,
+                victim: attack.target,
+                damage: attack.damage,
+                healthRemoved: attack.healthRemoved
+            })),
+        ...counterattacks.map(counter => ({
+            creature: counter.defender,
+            ownerId: counter.defenderPlayer,
+            victim: counter.target,
+            damage: counter.damage,
+            healthRemoved: counter.healthRemoved
+        }))
+    ];
+
+    for (const hit of resolvedHits) {
+
+        const hitOwner = hit.ownerId === player1.id ? player1 : player2;
+
+        abilityEvents.push(...triggerAbilities(hit.creature, "onHitResolved", {
+            gameState,
+            owner: hitOwner,
+            victim: hit.victim,
+            damage: hit.damage,
+            healthRemoved: hit.healthRemoved
+        }));
+    }
+
+    // Habilidades "al recibir daño" (ID 110): una vez por cada golpe que llegó a una criatura viva.
+    for (const hit of hits) {
+
+        const victim = hit.victim;
+
+        if (!victim || !(hit.damage > 0) || Number(victim.health) <= 0) {
+            continue;
+        }
+
+        const victimOwner = gameState.players.find(p => boardCreatures(p).includes(victim));
+
+        if (!victimOwner) {
+            continue;
+        }
+
+        abilityEvents.push(
+            ...triggerAbilities(victim, "onDamaged", {
+                gameState, owner: victimOwner, source: hit.source, damage: hit.damage
+            }).map(event => ({ ...event, damageSource: "combat" }))
+        );
     }
 
     // Desgastar las herramientas que respondieron al golpe.
@@ -2385,6 +2633,13 @@ export function resolveBattlefieldCombat(gameState) {
     const statusResult = resolveStatusEffects(gameState, { frozenAtPlan, creatureDamage });
     abilityEvents.push(...statusResult.abilityEvents);
 
+    // Habilidades "al terminar el combate" (ID 110 y 111).
+    for (const player of gameState.players) {
+        for (const creature of boardCreatures(player)) {
+            abilityEvents.push(...triggerAbilities(creature, "onCombatEnd", { gameState, owner: player }));
+        }
+    }
+
     gameState.inCombat = false;
 
     // Bonos pasivos que cambiaron durante el combate (por ejemplo, el ID 46).
@@ -2397,11 +2652,12 @@ export function resolveBattlefieldCombat(gameState) {
         counterattacks,
         retaliations,
         reflections,
+        spills,
         brokenTools,
         defeatedCreatures,
         abilityEvents,
         statusEvents: statusResult.statusEvents,
-        statusDefeated: statusResult.defeatedCreatures, overflows, terrainDefeated, adrenalineHits,
+        statusDefeated: statusResult.defeatedCreatures, overflows, terrainDefeated, adrenalineHits, armorBefore,
         playerDamage: Object.fromEntries(
             [...playerDamage].map(([player, damage]) => [
                 player.id,
@@ -2640,9 +2896,44 @@ function resolveStatusEffects(gameState, { frozenAtPlan = new Set(), creatureDam
             const thawedByCombat =
                 frozenAtPlan.has(creature) && (creatureDamage.get(creature) ?? 0) > 0;
 
-            const events = advanceStatuses(creature, player, { thawedByCombat });
+            const events = advanceStatuses(creature, player, {
+                thawedByCombat,
+                bleedHeals: bleedHeals(creature, { owner: player })
+            });
 
             statusEvents.push(...events);
+
+            const rival = gameState.players.find(other => other !== player);
+
+            for (const tick of events) {
+
+                // Los ticks que curan (ID 112) no son daño.
+                if (tick.action !== "tick" || tick.heal) {
+                    continue;
+                }
+
+                // ID 110: daño por estados.
+                if (Number(creature.health) > 0) {
+                    abilityEvents.push(
+                        ...triggerAbilities(creature, "onDamaged", {
+                            gameState, owner: player, source: null, damage: tick.amount
+                        }).map(event => ({ ...event, damageSource: "status" }))
+                    );
+                }
+
+                // ID 31: reacción de las rivales al Sangrado.
+                if (tick.status !== "bleed") {
+                    continue;
+                }
+
+                for (const carrier of boardCreatures(rival)) {
+                    abilityEvents.push(...triggerAbilities(carrier, "onRivalBleedTick", {
+                        gameState,
+                        owner: rival,
+                        victim: creature
+                    }));
+                }
+            }
 
             if (events.some(event => event.action === "remove" && event.status === "bleed")) {
                 bleedEnded.add(player);
@@ -3085,7 +3376,9 @@ export function craftPlayerItem(gameState, itemName, slotIndex = null) {
     }
 
     // Delegar toda la lógica de fabricación.
-    const result = craftItem(player, craftingItem, slotIndex);
+    // ID 116: la Munición (tipo 2) sale con unidades extra.
+    const extra = craftingItem.type === 2 ? getAmmoCraftBonus(player) : 0;
+    const result = craftItem(player, craftingItem, slotIndex, extra);
 
     return result;
 }
@@ -3153,6 +3446,8 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
     card.copyUsed = false;
     card.forcedOut = false;
     card.productionTicks = 0;
+    card.productionBonus = null;
+    card.armorTarget = null;
     card.transformed = false;
     clearStatuses(card);
     clearCounters(card);

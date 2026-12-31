@@ -21,7 +21,7 @@ const CRAFTABLE_RESOURCES = {
   "Pastel de Carne": "meatCake"
 };
 
-export function craftItem(player, craftingItem, slotIndex = null) {
+export function craftItem(player, craftingItem, slotIndex = null, extraQuantity = 0) {
 
   // 1. Comprobar que el jugador tenga los materiales.
   if (!hasEnoughResources(player, craftingItem.cost)) {
@@ -132,7 +132,7 @@ export function craftItem(player, craftingItem, slotIndex = null) {
       }
 
       // Cantidad producida por la receta.
-      const quantity = craftingItem.quantity ?? 1;
+      const quantity = (Number(craftingItem.quantity) || 1) + extraQuantity;
 
       // Calcular cuánto espacio queda.
       const availableSpace = resourceLimit - currentAmount;

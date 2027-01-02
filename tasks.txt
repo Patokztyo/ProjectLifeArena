@@ -1,12 +1,14 @@
 Pendientes
 -Recalcular el combate tras efectuar la acción e cada carril.
--Probar Rhyniognatha.
 
 Roadmap
 -Jugar contra CPU.
 -Modo Rogue-Like.
 
 Conceptos
--Multiplicador de recursos en base a la ronda y al recurso consumido.
+-Habilidades:
+    -Bonificador por tener X tipo de carta al lado.
+    -Multiplicador de recursos en base a la ronda y/o al recurso consumido.
 -Log de opciones por turno.
 -Buscar una forma de ganar más rápido en late game.
+-Referencia al Stego, Parasaurolophus e Iguanodon paleo arte antiguo.

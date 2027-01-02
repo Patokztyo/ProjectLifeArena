@@ -2003,6 +2003,320 @@ function transformTemplate(trigger) {
     };
 }
 
+// EVENTO (ID 125): al entrar al tablero se transforma en la carta rival de su carril
+// (Campo de Batalla, y si está vacío, Zona de Producción), copiando sus estadísticas base y
+// permanentes (no las de aura) y sus contadores de Adrenalina y Armadura.
+function transformIntoFrontTemplate() {
+    return {
+        trigger: "onEnterBoard",
+
+        run({ gameState, owner, creature }) {
+
+            if (!gameState || Number(creature.health) <= 0) {
+                return null;
+            }
+
+            const lane = laneOf(owner, creature);
+            const enemy = gameState.players.find(player => player !== owner);
+
+            if (lane === -1 || !enemy) {
+                return null;
+            }
+
+            const front = [enemy.battlefield[2 - lane], enemy.productionZone[2 - lane]]
+                .find(card => card && Number(card.health) > 0);
+
+            if (!front) {
+                return null;
+            }
+
+            const form = gameState.creatures.find(card => card.name === front.name);
+
+            if (!form) {
+                console.warn(`transform: no existe la criatura "${front.name}" en el CSV.`);
+                return null;
+            }
+
+            const events = [];
+
+            // Estadísticas base y permanentes de la carta de enfrente.
+            // Se guarda lo original para devolverlo al Cementerio (sendToGraveyard).
+            creature.originalBase ??= { attack: creature.baseAttack, health: creature.baseHealth };
+
+            creature.baseAttack = front.baseAttack ?? Number(form.attack);
+            creature.baseHealth = front.baseHealth ?? Number(form.health);
+
+            const bonuses = getBonuses(creature);
+            bonuses.permanent = { ...getBonuses(front).permanent };
+
+            // El aura propia se conserva: refreshAuras la recalcula con la forma nueva.
+            const attack = creature.baseAttack + bonuses.permanent.attack + bonuses.aura.attack;
+            const health = creature.baseHealth + bonuses.permanent.health + bonuses.aura.health;
+
+            const changes = {};
+
+            if (attack !== Number(creature.attack)) {
+                changes.attack = attack - Number(creature.attack);
+            }
+
+            if (health !== Number(creature.health)) {
+                changes.health = health - Number(creature.health);
+            }
+
+            creature.attack = attack;
+            creature.health = health;
+
+            if (Object.keys(changes).length > 0) {
+                events.push({ type: "stats", trigger: "transform", playerId: owner.id, creature, cause: creature, changes });
+            }
+
+            // Contadores: quedan iguales a los de la carta de enfrente.
+            for (const counter of ["adrenaline", "armor"]) {
+
+                const delta = getCounter(front, counter) - getCounter(creature, counter);
+
+                if (delta !== 0) {
+                    events.push(
+                        ...(changeCounterWithReactions(owner, creature, counter, delta, creature, "transform") ?? [])
+                            .map(event => ({ ...event, cause: creature }))
+                    );
+                }
+            }
+
+            // Las estadísticas ya están puestas: las mejoras por transformarse se suman encima.
+            events.push(...transformWithEvents(gameState, creature, form, "onEnterBoard"));
+
+            return events;
+        }
+    };
+}
+
+// EVENTO (ID 126): antes de atacar aplica un estado a las cartas "en diagonal" del Campo de
+// Batalla rival (desde el centro: espacios 0 y 2; desde una esquina: el espacio 1) y a la
+// aliada de su carril en la Zona de Producción. Respeta inmunidades.
+// params: { status, amount?, condition? }
+function statusDiagonalBeforeAttackTemplate() {
+    return {
+        trigger: "onBeforeAttack",
+
+        run(ctx, params) {
+
+            const { gameState, owner, creature } = ctx;
+
+            if (Number(creature.health) <= 0 || !canAct(creature) || creature.boardZone !== "battlefield") {
+                return null;
+            }
+
+            if (!conditionMet(params.condition, ctx)) {
+                return null;
+            }
+
+            const slot = owner.battlefield.indexOf(creature);
+            const enemy = gameState?.players.find(player => player !== owner);
+
+            if (slot === -1 || !enemy) {
+                return null;
+            }
+
+            const diagonal = (slot === 1 ? [0, 2] : [1]).map(index => ({
+                card: enemy.battlefield[index],
+                cardOwner: enemy
+            }));
+
+            const targets = [...diagonal, { card: owner.productionZone[slot], cardOwner: owner }]
+                .filter(({ card }) => card && Number(card.health) > 0);
+
+            const status = params.status ?? "freeze";
+
+            const events = targets
+                .map(({ card, cardOwner }) => applyStatus(card, status, params.amount ?? 1, {
+                    owner: cardOwner,
+                    source: creature,
+                    duringCombat: false,
+                    immune: isStatusBlocked(cardOwner, card, status)
+                }))
+                .filter(Boolean)
+                .map(event => ({ ...event, trigger: "onBeforeAttack" }));
+
+            return events.length > 0 ? events : null;
+        }
+    };
+}
+
+// EVENTO (ID 127): como la 85, pero con Recursos en lugar de Combustible y solo si va a atacar
+// (con condition: "willAttack"). Aplica un estado a TODAS las criaturas del Campo de Batalla rival.
+// Sin objetivos o sin recursos suficientes no se activa ni se gasta nada.
+// params: { status, amount?, cost, zone?, condition? }
+function statusEnemiesForCostTemplate(trigger) {
+    return {
+        trigger,
+
+        run(ctx, params) {
+
+            const { gameState, owner, creature } = ctx;
+
+            if (Number(creature.health) <= 0 || !canAct(creature)) {
+                return null;
+            }
+
+            if (params.zone && creature.boardZone !== params.zone) {
+                return null;
+            }
+
+            if (!conditionMet(params.condition, ctx)) {
+                return null;
+            }
+
+            const enemy = gameState?.players.find(player => player !== owner);
+            const targets = (enemy?.battlefield ?? []).filter(card => card && Number(card.health) > 0);
+
+            if (targets.length === 0) {
+                return null;
+            }
+
+            const events = payCost(owner, creature, params.cost, trigger);
+
+            if (!events) {
+                return null;
+            }
+
+            for (const target of targets) {
+
+                const event = applyStatus(target, params.status, params.amount ?? 1, {
+                    owner: enemy,
+                    source: creature,
+                    immune: isStatusBlocked(enemy, target, params.status)
+                });
+
+                if (event) {
+                    events.push({ ...event, trigger });
+                }
+            }
+
+            return events;
+        }
+    };
+}
+
+// MARCA (ID 123 y 124): la transformación por Salud la resuelve resolveHealthTransforms.
+// params: { into, atLeast? | atMost? }
+//   atLeast: se transforma cuando su Salud SUBE y queda en ese valor o más.
+//   atMost:  se transforma cuando su Salud BAJA y queda en ese valor o menos.
+function transformOnHealthTemplate() {
+    return {
+        trigger: null,
+
+        healthTransformTarget({ seen, now }, params) {
+
+            if (params.atLeast !== undefined && now > seen && now >= params.atLeast) {
+                return params.into;
+            }
+
+            if (params.atMost !== undefined && now < seen && now <= params.atMost) {
+                return params.into;
+            }
+
+            return null;
+        }
+    };
+}
+
+// Revisa a todas las criaturas del tablero: si su Salud cambió desde la última revisión y
+// cumple la condición de alguna habilidad "transformOnHealth", se transforma.
+// Devuelve los eventos (trigger "onHealthChange") para la interfaz.
+export function resolveHealthTransforms(gameState) {
+
+    const events = [];
+
+    for (const player of gameState.players) {
+        for (const creature of [...player.battlefield, ...player.productionZone]) {
+
+            if (!creature) {
+                continue;
+            }
+
+            const seen = creature.healthSeen;
+            const now = Number(creature.health);
+
+            creature.healthSeen = now;
+
+            // Primera vez que se ve, sin cambios, o a punto de caer: nada que hacer.
+            if (seen === undefined || seen === now || now <= 0) {
+                continue;
+            }
+
+            for (const ability of CREATURE_ABILITIES[creature.abilityID] ?? []) {
+
+                const intoName = TEMPLATES[ability.template]?.healthTransformTarget?.(
+                    { creature, seen, now }, ability.params
+                );
+
+                if (!intoName) {
+                    continue;
+                }
+
+                const form = gameState.creatures.find(card => card.name === intoName);
+
+                if (!form) {
+                    console.warn(`transform: no existe la criatura "${intoName}" en el CSV.`);
+                    continue;
+                }
+
+                events.push(...transformWithEvents(gameState, creature, form, "onHealthChange"));
+
+                // La nueva forma puede haber cambiado su Salud: esa es la nueva referencia.
+                creature.healthSeen = Number(creature.health);
+                break;
+            }
+        }
+    }
+
+    return events;
+}
+
+// REACCIÓN (ID 124): cuando una aliada recibe daño, la portadora pierde Salud para dársela a la herida.
+// No puede debilitar a la portadora, no cura a una herida con Sangrado (salvo ID 112)
+// y tiene un máximo de usos por ronda (creature.allyHealUses se reinicia al cerrar la ronda).
+// params: { cost, heal, perRound }
+function healAllyOnDamageTemplate() {
+    return {
+        trigger: "onAllyDamaged",
+
+        run({ owner, creature, victim }, params) {
+
+            const cost = params.cost ?? 1;
+            const limit = params.perRound ?? 2;
+
+            if (!victim || victim === creature || Number(victim.health) <= 0) {
+                return null;
+            }
+
+            // Debe quedarle al menos 1 de Salud.
+            if (Number(creature.health) <= cost) {
+                return null;
+            }
+
+            if ((creature.allyHealUses ?? 0) >= limit || healthBlocked(victim)) {
+                return null;
+            }
+
+            const changes = boostCreature(victim, { health: params.heal });
+
+            if (Object.keys(changes).length === 0) {
+                return null;
+            }
+
+            creature.health = Number(creature.health) - cost;
+            creature.allyHealUses = (creature.allyHealUses ?? 0) + 1;
+
+            return [
+                { type: "stats", trigger: "onAllyDamaged", playerId: owner.id, creature, source: creature, changes: { health: -cost } },
+                { type: "stats", trigger: "onAllyDamaged", playerId: owner.id, creature: victim, source: creature, changes }
+            ];
+        }
+    };
+}
+
 // Paga un costo de recursos y devuelve los eventos (gasto + reacciones de las aliadas), o null si no alcanza.
 function payCost(owner, creature, cost, trigger) {
 
@@ -2991,6 +3305,11 @@ const TEMPLATES = {
     randomProductionBoost:     randomProductionBoostTemplate("onProductionStart"),
     transformOnAllyDeath: transformOnAllyDeathTemplate(),
     summonOnAllyDeath:    summonOnAllyDeathTemplate(),
+    transformOnHealth:    transformOnHealthTemplate(),
+    healAllyOnDamage:     healAllyOnDamageTemplate(),
+    transformIntoFront:               transformIntoFrontTemplate(),
+    statusDiagonalBeforeAttack:       statusDiagonalBeforeAttackTemplate(),
+    statusEnemiesForCostBeforeAttack: statusEnemiesForCostTemplate("onBeforeAttack"),
 };
 
 // ---------------------------------------------------------
@@ -3174,7 +3493,7 @@ const CREATURE_ABILITIES = {
   112: [
         { template: "statusOnHitBy", params: { status: "bleed", amount: 2, target: "self" } },
         { template: "bleedHeals", params: {} },
-        { template: "rivalAura", params: { rival: "Megalodon", attack: 4, health: 4 } }
+        { template: "rivalAura", params: { rival: "Megalodon", attack: 6, health: 6 } }
   ],
   113: [{ template: "counterOnLaneAlly", params: { counters: { adrenaline: 2, armor: 2 }, zone: "productionZone" } }],
   114: [{ template: "statusOnKilledBy", params: { status: "burn", amount: 3 } }],
@@ -3192,6 +3511,17 @@ const CREATURE_ABILITIES = {
         { template: "boostOnTransform", params: { health: 2, counters: { armor: 3 } } },
         { template: "summonOnAllyDeath", params: { creature: "Rhyniognatha", cost: { egg: 2 }, oncePerRound: true } }
   ],
+  123: [
+        { template: "boostOnCombatEnd", params: { targets: "self", stats: { health: 1 } } },
+        { template: "transformOnHealth", params: { into: "Ambystoma Mayor", atLeast: 10 } }
+  ],
+  124: [
+        { template: "healAllyOnDamage", params: { cost: 1, heal: 3, perRound: 2 } },
+        { template: "transformOnHealth", params: { into: "Ambystoma", atMost: 5 } }
+  ],
+  125: [{ template: "transformIntoFront", params: {} }],
+  126: [{ template: "statusDiagonalBeforeAttack", params: { status: "freeze", condition: "oddRound" } }],
+  127: [{ template: "statusEnemiesForCostBeforeAttack", params: { status: "bleed", amount: 3, cost: { egg: 3 }, zone: "battlefield", condition: "willAttack" } }],
 
   //Ejemplos de Status
   //  99: [{ template: "statusOnHit", params: { status: "burn", amount: 3 } }],   // "Aplica 3 Quemadura al objetivo"

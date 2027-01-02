@@ -127,7 +127,7 @@ export function removeStatus(creature, status, owner = null) {
 // ---------- Fin del combate ----------
 
 // Cobra y avanza los estados de una criatura al terminar la secuencia de combate.
-//   thawedByCombat: estaba congelada al empezar el combate y recibió daño en él.
+//   thawedByCombat: estaba congelada al empezar el combate y recibió daño directo en él.
 // Cambia la Salud de la carta pero NO la retira: eso lo decide quien la llama.
 export function advanceStatuses(creature, owner, { thawedByCombat = false, bleedHeals = false } = {}) {
 
@@ -147,7 +147,7 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false, bleed
 
         creature.health = Number(creature.health) - damage;
         statuses.burn = 0;
-        tookDamage = true;
+        // tookDamage = true;
 
         events.push(statusEvent("tick", "burn", creature, owner, { amount: damage, remaining: 0 }));
         events.push(statusEvent("remove", "burn", creature, owner, { amount: 0 }));
@@ -169,7 +169,7 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false, bleed
 
         creature.health = Number(creature.health) - poisonDamage;
         statuses.poison -= 1;
-        tookDamage = true;
+        // tookDamage = true;
 
         events.push(statusEvent("tick", "poison", creature, owner, { amount: poisonDamage, remaining: statuses.poison }));
 
@@ -189,7 +189,7 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false, bleed
         } else {
             creature.health = Number(creature.health) - 1;
             statuses.bleed -= 1;
-            tookDamage = true;
+            // tookDamage = true;
             events.push(statusEvent("tick", "bleed", creature, owner, { amount: 1, remaining: statuses.bleed }));
         }
 
@@ -208,7 +208,8 @@ export function advanceStatuses(creature, owner, { thawedByCombat = false, bleed
         }
     }
 
-    // Congelación: se descongela al recibir daño (de combate, quemadura o veneno).
+    // Congelación: solo se descongela con daño directo de combate (golpes, contraataques,
+    // daño devuelto). Los estados (quemadura, veneno, sangrado) y las utilidades no la quitan.
     if (statuses.freeze && tookDamage) {
 
         statuses.freeze = false;

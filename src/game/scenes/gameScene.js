@@ -6056,7 +6056,7 @@ export class GameScene extends Phaser.Scene {
 
         // ID 110: contadores por daño recibido en combate.
         const damagedEvents = (result.abilityEvents ?? []).filter(
-            e => e.trigger === "onDamaged" && e.damageSource === "combat"
+            e => (e.trigger === "onDamaged" || e.trigger === "onAllyDamaged") && e.damageSource === "combat"
         );
 
         if (damagedEvents.length > 0 && !this.skipCombat) {
@@ -6097,7 +6097,7 @@ export class GameScene extends Phaser.Scene {
             // ID 110: contadores por daño de estados.
             for (const event of (result.abilityEvents ?? [])) {
 
-                if (event.trigger === "onDamaged" && event.damageSource === "status") {
+                if ((event.trigger === "onDamaged" || event.trigger === "onAllyDamaged") && event.damageSource === "status") {
                     if (event.type === "counter") {
                         this.showCounterEvent(event, snapshot);
                     } else if (event.type === "stats") {
@@ -6166,6 +6166,9 @@ export class GameScene extends Phaser.Scene {
 
             await this.wait(900);
         }
+
+        // ID 123 y 124: transformaciones por Salud.
+        await this.playTransformEvents(result.abilityEvents ?? [], "onHealthChange", snapshot);
 
         // Bonos pasivos que cambiaron durante el combate.
         await this.playPassiveEvents(result.abilityEvents ?? [], snapshot);
@@ -9063,8 +9066,6 @@ export class GameScene extends Phaser.Scene {
 
             if (this.sacrificeMode || this.combatAnimating || !this.canActNow()) {
                 blocked = this.online && !this.isMyTurn() ? "No es tu turno." : "No puedes mover cartas ahora.";
-            } else if (this.player1.hasMovedCreature) {
-                blocked = "Ya moviste una criatura este turno.";
             }
 
             if (blocked) {
@@ -9076,6 +9077,7 @@ export class GameScene extends Phaser.Scene {
 
             this.clearHandSelection();
             this.hideCardPreview();
+            this.setGrinderDropHighlight(true);
 
             // Por encima del resto del tablero mientras se arrastra.
             this.liftCard(card);
@@ -9093,6 +9095,28 @@ export class GameScene extends Phaser.Scene {
 
             if (card.ignoreDrag) {
                 card.ignoreDrag = false;
+                return;
+            }
+
+            this.setGrinderDropHighlight(false);
+
+            // Soltada sobre la Picadora: sacrificio directo (solo pide confirmación).
+            const grinder = this.player1.grinderVisual;
+
+            if (grinder?.active && grinder.getBounds().contains(pointer.x, pointer.y)) {
+
+                if (this.player1.grinderSacrificeUsed) {
+                    this.showFloatingMessage("Ya sacrificaste una criatura en la Picadora este turno.", "#ff7777");
+                } else {
+                    this.confirmGrinderSacrifice(creature);
+                }
+
+                this.time.delayedCall(0, () => {
+                    card.destroy();
+                    this.refreshBoardZones();
+                    this.refreshResourcesPanels();
+                });
+
                 return;
             }
 
@@ -9130,6 +9154,22 @@ export class GameScene extends Phaser.Scene {
                 this.showStatEvents(result?.success ? result.abilityEvents : []);
             });
         });
+    }
+
+    // Resalta la Picadora mientras se arrastra una criatura propia.
+    setGrinderDropHighlight(on) {
+
+        const image = this.player1.grinderVisual;
+
+        if (!image?.active) {
+            return;
+        }
+
+        if (on) {
+            image.setTint(0xff9999);
+        } else {
+            image.clearTint();
+        }
     }
 
     showCardPreview(cardData, cardType, stack = null) {

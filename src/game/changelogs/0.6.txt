@@ -18,6 +18,10 @@ Hatzegopteryx - Legendaria
 Livyatan - Legendaria
 Acrophyseter - Épica
 Basilosaurus - Épica
+Rhampholeon - Épica
+Ornimegalonyx - Épica
+Deinonychus - Épica
+Ambystoma - Épica
 Archelon - Épica
 Callichimaera - Rara
 Saurichthys - Rara
@@ -95,6 +99,30 @@ Liopleurodon
 -Salud 9 > 8.
 -Habilidad: Pierde -3 [Salud] al final de la ronda > Pierde -2 [Salud] al final de la ronda.
 
+Tyrannosaurus Rex
+-Producción
+    -Piel 2 > 3.
+    -Carne 4 > 5.
+
+Spinosaurus
+-Producción
+    -Piel 2 > 3.
+    -Carne 2 > 3.
+
+Yutyrannus
+-Producción
+    -Piel 4 > 6.
+
+Therizinosaurus
+-Producción
+    -Madera 4 > 5.
+    -Bayas 1 > 2.
+
+Cryolophosaurus
+-Producción
+    -Piel 2 > 3.
+    -Polímero 1 > 2.
+
 Parasaurolophus
 -Salud 2 > 3.
 -Inconsciencia 10 > 15.
@@ -102,6 +130,9 @@ Parasaurolophus
 Terror Bird
 -Salud 3 > 4.
 -Ataque 3 > 4.
+-Producción
+    -Polímero 1 > 0.
+    -Carne 0 > 1.
 -Habilidad: Ignora habilidades defensivas al golpear > Ignora habilidades defensivas y la armadura del objetivo.
 
 Diplocaulus
@@ -116,6 +147,8 @@ Pegomastax
 
 Brontosaurus
 -Hábitat Pradera > Secuoyas.
+-Producción
+    -Bayas 3 > 5.
 
 Deinosuchus
 -Inconsciencia 140 > 165.

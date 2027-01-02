@@ -10,6 +10,7 @@ import {
     craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility,
     useGrinder, resolveDevour, resolveSearch, resolveRecover, surrender, sacrificeToGrinder
 } from "./setupGame.js";
+import { resolveHealthTransforms } from "./abilities.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
 export function locateCreature(player, creature) {
@@ -124,6 +125,16 @@ export function applyAction(gameState, action) {
 
         default:
             return { ok: false, result: { success: false, message: "Acción desconocida." } };
+    }
+
+    // ID 123 y 124: transformaciones por Salud tras cualquier acción.
+    if (result?.success === true) {
+
+        const healthEvents = resolveHealthTransforms(gameState);
+
+        if (healthEvents.length > 0) {
+            result.abilityEvents = [...(result.abilityEvents ?? []), ...healthEvents];
+        }
     }
 
     return { ok: result?.success === true, result };

@@ -16,7 +16,8 @@ import {
     ignoresBattlefield, hasAbilityTemplate, blocksOverkill, getAbilityParams,
     triggerTerrain, getResourceProductionBonus, getGrantedProduction, canBeDevoured,
     boostCreature, ignoresDefenses, huntsCorners, getDamageTakenFlat, ignoresArmor,
-    splitsDamage, healthBlocked, bleedHeals, linkPlayers, transformWithEvents, getAmmoCraftBonus
+    splitsDamage, healthBlocked, bleedHeals, linkPlayers, transformWithEvents, getAmmoCraftBonus,
+    resolveHealthTransforms
 } from "./abilities";
 import { runUtilityEffects, utilityNeedsTarget, utilityBlocked } from "./utilities/utilityLogic.js";
 import { isStunned, isFrozen, canAct, hasStatus, clearStatuses, advanceStatuses } from "./statusEffects";
@@ -2149,8 +2150,7 @@ function resolveOverkill(gameState, defeatedCreatures, abilityEvents) {
 
         // Sobrevivió: el sobrante no la derrota.
         if (Number(back.health) > 0) {
-            abilityEvents.push(...triggerAbilities(back, "onDamaged", { gameState, owner, source: defeat.killer ?? null, damage: passedDamage })
-                .map(event => ({ ...event, damageSource: "combat" })));
+            abilityEvents.push(...damagedEvents(gameState, back, owner, defeat.killer ?? null, passedDamage, "combat"));
             continue;
         }
 
@@ -2253,8 +2253,7 @@ function resolveAdrenaline(gameState, defeatedCreatures, abilityEvents) {
         hits.push(hit);
 
         if (killer.health > 0) {
-            abilityEvents.push(...triggerAbilities(killer, "onDamaged", { gameState, owner: killerOwner, source: defeat.creature, damage })
-                .map(event => ({ ...event, damageSource: "combat" })));
+            abilityEvents.push(...damagedEvents(gameState, killer, killerOwner, defeat.creature, damage, "combat"));
             continue;
         }
 
@@ -2499,11 +2498,7 @@ export function resolveBattlefieldCombat(gameState) {
             continue;
         }
 
-        abilityEvents.push(
-            ...triggerAbilities(victim, "onDamaged", {
-                gameState, owner: victimOwner, source: hit.source, damage: hit.damage
-            }).map(event => ({ ...event, damageSource: "combat" }))
-        );
+        abilityEvents.push(...damagedEvents(gameState, victim, victimOwner, hit.source, hit.damage, "combat"));
     }
 
     // Desgastar las herramientas que respondieron al golpe.
@@ -2640,6 +2635,9 @@ export function resolveBattlefieldCombat(gameState) {
             abilityEvents.push(...triggerAbilities(creature, "onCombatEnd", { gameState, owner: player }));
         }
     }
+
+    // ID 123 y 124: transformaciones por Salud.
+    abilityEvents.push(...resolveHealthTransforms(gameState));
 
     gameState.inCombat = false;
 
@@ -2826,6 +2824,17 @@ function boardCreatures(player) {
     ];
 }
 
+// Eventos de "recibir daño": la propia criatura (onDamaged) y sus aliadas (onAllyDamaged).
+function damagedEvents(gameState, victim, owner, source, damage, damageSource) {
+
+    const allies = boardCreatures(owner).filter(ally => ally !== victim && Number(ally.health) > 0);
+
+    return [
+        ...triggerAbilities(victim, "onDamaged", { gameState, owner, source, damage }),
+        ...allies.flatMap(ally => triggerAbilities(ally, "onAllyDamaged", { gameState, owner, victim, source, damage }))
+    ].map(event => ({ ...event, damageSource }));
+}
+
 // Bonos pasivos actuales de cada criatura del tablero.
 function capturePassives(gameState) {
 
@@ -2913,13 +2922,9 @@ function resolveStatusEffects(gameState, { frozenAtPlan = new Set(), creatureDam
                     continue;
                 }
 
-                // ID 110: daño por estados.
+                // ID 110 y 124: daño por estados.
                 if (Number(creature.health) > 0) {
-                    abilityEvents.push(
-                        ...triggerAbilities(creature, "onDamaged", {
-                            gameState, owner: player, source: null, damage: tick.amount
-                        }).map(event => ({ ...event, damageSource: "status" }))
-                    );
+                    abilityEvents.push(...damagedEvents(gameState, creature, player, null, tick.amount, "status"));
                 }
 
                 // ID 31: reacción de las rivales al Sangrado.
@@ -3051,11 +3056,13 @@ function resolveRoundEndEffects(gameState) {
     for (const player of gameState.players) {
         for (const creature of boardCreatures(player)) {
             creature.roundsInZone = (creature.roundsInZone ?? 0) + 1;
-            creature.allySummonUsed = false;   // ID 122: vuelve a estar disponible
+            creature.allySummonUsed = false;
+            creature.allyHealUses = 0;        // ID 124: vuelve a tener 2 usos
         }
     }
 
     abilityEvents.push(...passiveChangeEvents(gameState, passiveBefore));
+    abilityEvents.push(...resolveHealthTransforms(gameState));
 
     return { abilityEvents, defeatedCreatures };
 }
@@ -3479,6 +3486,13 @@ export function sacrificeToGrinder(gameState, targetRef) {
 
 function sendToGraveyard(player, card, gameState = null, slot = null) {
 
+    // ID 125: vuelve a sus estadísticas base originales (no las copiadas).
+    if (card.originalBase) {
+        card.baseAttack = card.originalBase.attack;
+        card.baseHealth = card.originalBase.health;
+        card.originalBase = null;
+    }
+
     // Vuelve a sus valores normales al salir del tablero.
     if (card.baseAttack != null) {
         card.attack = card.baseAttack;
@@ -3495,6 +3509,8 @@ function sendToGraveyard(player, card, gameState = null, slot = null) {
     card.armorTarget = null;
     card.transformed = false;
     card.allySummonUsed = false;
+    card.healthSeen = undefined;
+    card.allyHealUses = 0;
     clearStatuses(card);
     clearCounters(card);
 

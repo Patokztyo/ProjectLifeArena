@@ -1,5 +1,5 @@
 Pendientes
--Recalcular el combate tras efectuar la acción e cada carril.
+-Recalcular el combate tras efectuar la acción de cada carril.
 
 Roadmap
 -Jugar contra CPU.

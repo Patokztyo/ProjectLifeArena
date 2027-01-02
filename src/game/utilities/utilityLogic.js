@@ -1,9 +1,9 @@
 import { UTILITY_EFFECTS } from "./utilityAbilities.js";
-import { boostCreature, grantResources, BASIC_RESOURCES } from "../abilities.js";
+import { boostCreature, grantResources, BASIC_RESOURCES, changeCounterWithReactions, hasAbilityTemplate, refreshAuras } from "../abilities.js";
 import { removeStatus } from "../statusEffects.js";
 
 const BOARD_ZONES = ["battlefield", "productionZone"];
-const STATUSES = ["burn", "poison", "stun", "freeze"];
+const STATUSES = ["burn", "poison", "bleed", "stun", "freeze"];
 
 // Texto sin acentos ni mayúsculas, para comparar con el CSV.
 const normalize = text => String(text ?? "")
@@ -38,7 +38,11 @@ function selectTargets(gameState, owner, params) {
         for (const zone of zones) {
             for (const creature of player[zone]) {
 
-                if (creature && Number(creature.health) > 0 && matchesFilter(creature, params.filter)) {
+                if (
+                    creature && Number(creature.health) > 0 &&
+                    matchesFilter(creature, params.filter) &&
+                    (!params.hasTemplate || hasAbilityTemplate(creature, params.hasTemplate))
+                ) {
                     targets.push({ creature, owner: player });
                 }
             }
@@ -56,6 +60,35 @@ const statsEvent = (target, changes) => ({
     changes
 });
 
+// Utilidades que piden elegir una criatura del tablero.
+const TARGETED_TEMPLATES = new Set(["counterOnTarget"]);
+
+export const utilityNeedsTarget = card =>
+    (UTILITY_EFFECTS[card?.id] ?? []).some(effect => TARGETED_TEMPLATES.has(effect.template));
+
+const HAND_LIMIT = 9;   // el mismo tope de drawCard()
+
+// Motivo por el que una utilidad no se puede jugar ahora (null = sí se puede).
+export function utilityBlocked(card, player) {
+
+    for (const effect of UTILITY_EFFECTS[card?.id] ?? []) {
+
+        if (effect.template !== "searchDeck") {
+            continue;
+        }
+
+        if (player.hand.length >= HAND_LIMIT) {
+            return "Tu mano está llena.";
+        }
+
+        if (player.deck.length === 0) {
+            return "Tu mazo está vacío.";
+        }
+    }
+
+    return null;
+}
+
 // Plantillas de efectos. Cada una recibe { gameState, owner, card } y sus params,
 // y devuelve eventos para la interfaz.
 const UTILITY_TEMPLATES = {
@@ -63,12 +96,18 @@ const UTILITY_TEMPLATES = {
     // +X Salud (permanente, como otras mejoras de la carta).
     gainHealth({ gameState, owner }, params) {
 
-        return selectTargets(gameState, owner, params).map(target => {
+        const events = [];
+
+        for (const target of selectTargets(gameState, owner, params)) {
 
             const changes = boostCreature(target.creature, { health: params.amount });
 
-            return statsEvent(target, changes);
-        });
+            if (Object.keys(changes).length > 0) {
+                events.push(statsEvent(target, changes));
+            }
+        }
+
+        return events;
     },
 
     // -X Salud. Si llega a 0, la resuelve quien la llama (removeDefeatedCreatures).
@@ -122,6 +161,7 @@ const UTILITY_TEMPLATES = {
     cureStatuses({ gameState, owner }, params) {
 
         const events = [];
+        const refresh = new Set();
 
         for (const target of selectTargets(gameState, owner, params)) {
             for (const status of STATUSES) {
@@ -130,8 +170,17 @@ const UTILITY_TEMPLATES = {
 
                 if (event) {
                     events.push({ ...event, action: "cure", trigger: "utility" });
+
+                    if (status === "bleed") {
+                        refresh.add(target.owner);
+                    }
                 }
             }
+        }
+
+        // Sin Sangrado, las auras de Salud pendientes se aplican.
+        for (const player of refresh) {
+            events.push(...refreshAuras(player));
         }
 
         return events;
@@ -146,6 +195,111 @@ const UTILITY_TEMPLATES = {
 
         // Todo se etiqueta "utility" para que se anime junto al resto del efecto.
         return summonTerrain(params.terrain).map(event => ({ ...event, trigger: "utility" }));
+    },
+
+    // ID 14: suma un contador a la criatura que eligió el jugador (tools.target).
+    counterOnTarget({ gameState, target }, params) {
+
+        if (!target || Number(target.health) <= 0) {
+            return [];
+        }
+
+        const targetOwner = gameState.players.find(player =>
+            player.battlefield.includes(target) || player.productionZone.includes(target)
+        );
+
+        if (!targetOwner) {
+            return [];
+        }
+
+        return changeCounterWithReactions(
+            targetOwner, target, params.counter, params.amount, target, "utility"
+        ) ?? [];
+    },
+
+    // ID 17: las criaturas que cumplan "filter" caen al Cementerio (de cada jugador por
+    // separado) y las aliadas que cumplan "boost.filter" ganan stats por cada una que cayó.
+    purgeAndBoost({ gameState }, params) {
+
+        const events = [];
+
+        for (const player of gameState.players) {
+
+            const fallen = selectTargets(gameState, player, { side: "allies", filter: params.filter });
+
+            if (fallen.length === 0) {
+                continue;
+            }
+
+            for (const target of fallen) {
+
+                const lost = Number(target.creature.health);
+
+                // forcedOut: removeDefeatedCreatures la retira sin dejarla evitar la caída.
+                target.creature.health = 0;
+                target.creature.forcedOut = true;
+
+                events.push(statsEvent(target, { health: -lost }));
+            }
+
+            const stats = {};
+
+            for (const stat of ["attack", "health"]) {
+
+                const perCard = params.boost.stats?.[stat] ?? 0;
+
+                if (perCard) {
+                    stats[stat] = perCard * fallen.length;
+                }
+            }
+
+            for (const ally of selectTargets(gameState, player, { side: "allies", filter: params.boost.filter })) {
+
+                const changes = boostCreature(ally.creature, stats);
+
+                if (Object.keys(changes).length > 0) {
+                    events.push(statsEvent(ally, changes));
+                }
+            }
+        }
+
+        return events;
+    },
+
+    // ID 18: la mano vuelve al Mazo, se baraja y se roban cartas (solo quien la activó).
+    redrawHand({ owner, redrawHand }, params) {
+
+        if (redrawHand) {
+            redrawHand(params.count ?? 5);
+        }
+
+        return [];
+    },
+
+    // ID 22: mejora permanente a las criaturas que cumplan el filtro (por Salud/Ataque).
+    // params: { stats: { attack?, health? }, side?, zone?, filter?, hasTemplate? }
+    gainStats({ gameState, owner }, params) {
+
+        const events = [];
+
+        for (const target of selectTargets(gameState, owner, params)) {
+
+            const changes = boostCreature(target.creature, params.stats ?? {});
+
+            if (Object.keys(changes).length > 0) {
+                events.push(statsEvent(target, changes));
+            }
+        }
+
+        return events;
+    },
+
+    // ID 21: deja pendiente buscar cartas en el Mazo (la elección es la acción "search").
+    searchDeck({ owner }, params) {
+
+        owner.pendingSearch = { count: params.count ?? 2 };
+
+        return [];
     },
 };
 

@@ -8,7 +8,7 @@
 import {
     startTaming, continueTaming, placeTamedCreature, placeFirstCreature, placeTerrain,
     craftPlayerItem, sacrificeAlly, moveCreature, endPlayerTurn, useActiveAbility, activateUtility,
-    useGrinder
+    useGrinder, resolveDevour, resolveSearch, surrender
 } from "./setupGame.js";
 
 // Dónde está una criatura del tablero: { zone, slot } (o null).
@@ -81,16 +81,31 @@ export function applyAction(gameState, action) {
             break;
 
         case "activateUtility":
-            result = activateUtility(gameState, action.handIndex);
+            result = activateUtility(gameState, action.handIndex, action.target ?? null);
             break;
 
         case "grind":
             result = useGrinder(gameState, action.resource);
             break;
 
+        case "devour":
+            result = resolveDevour(gameState, action.handIndex ?? null);
+            break;
+
+        case "search":
+            result = resolveSearch(gameState, action.indexes ?? []);
+            break;
+
+        case "surrender":
+            result = surrender(gameState);
+            break;
+
         case "endTurn": {
-            if (gameState.gameOver) {
-                return { ok: false, result: { gameOver: true, winner: gameState.winner } };
+            if (gameState.currentPlayer.pendingDevour) {
+                return { ok: false, result: { success: false, message: "Primero decide si devoras una criatura." } };
+            }
+            if (gameState.currentPlayer.pendingSearch) {
+                return { ok: false, result: { success: false, message: "Primero elige las cartas que buscas en tu Mazo." } };
             }
             result = endPlayerTurn(gameState);
             return { ok: true, result };
@@ -108,7 +123,7 @@ export function applyAction(gameState, action) {
 export function stateSummary(gameState) {
 
     const names = list => list.map(card => card?.name ?? null);
-    const board = list => list.map(card => card ? [card.name, card.health, card.attack] : null);
+    const board = list => list.map(card => card ? [card.name, card.health, card.attack, card.counters?.adrenaline ?? 0, card.devoured?.name ?? null] : null);
 
     return {
         turn: gameState.turnNumber,

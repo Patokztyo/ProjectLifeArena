@@ -57,6 +57,7 @@ export function createPlayer(id) {
 
         hasAttackedThisTurn: false,
         hasPlacedCreature: false,
+        freeCommonUsed: false,
         hasMovedCreature: false,
         extraDraws: 0,
         lastTamingItemName: null,

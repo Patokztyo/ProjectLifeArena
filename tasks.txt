@@ -1,9 +1,13 @@
+Pendientes
+Recalcular el combate tras efectuar la acción e cada carril.
+
 Roadmap
--Deck Builder.
---Base de Datos.
--Mecánica de Adrenalina.
 -Jugar contra CPU.
 -Modo Rogue-Like.
 
--Inventarse una mecánica para evitar trabas de gameplay relacionado a no tener recursos.
--Añadir visual para la cantidad de cartas perdidas.
+Conceptos
+-Multiplicador de recursos en base a la ronda y al recurso consumido.
+-Log de opciones por turno.
+-Buscar una forma de ganar más rápido en late game.
+-Mecánica de Sangrado (statusEffect).
+-Mecánica de Armadura (combatComplements).

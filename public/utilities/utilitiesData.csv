@@ -2,17 +2,24 @@
 Precámbrico,0,Terreno,3,1,"[Invertebrados] aumentan +1 [Salud] por ronda, el resto de cartas pierden -1.",0
 Cámbrico,1,Terreno,3,2,[Comunes] aumentan +1 [Salud] y +1 [Ataque].,1
 Chicxulub,4,Evento,,5,[Dinosaurios] pierden 50% de su [Salud]. [Invoca] [Cráter de Chicxulub] como [Terreno].,2
-Envío de Suministros,2,Evento,,3,Otorga +2 de cada recurso.,3
+Envío de Suministros,2,Evento,,3,Otorga +8 de cada recurso.,3
 Ordovícico,2,Terreno,3,3,[Peces] aumentan +2 [Salud] y +1 [Ataque].,4
 Tsunami,2,Evento,,3,[Terrestres] pierden -3 [Salud].,5
 Pangea,3,Terreno,3,4,[Dinosaurios] aumentan +3 [Salud].,6
 Nidos Robustos,2,Terreno,3,3,Aumenta +1 la producción de [Huevos].,7
 Viento Favorable,1,Evento,,2,[Aéreos] aumentan +3 [Salud].,8
-Silúrico,2,Terreno,3,3,Otorga 1 [Adrenalina] a todas las cartas.,9
+Silúrico,2,Terreno,3,3,Aumenta +1 [Adrenalina] a todas las cartas.,9
 Devónico,2,Terreno,3,3,[Peces] e [Invertebrados] obtienen inmunidad a los [Problemas de Estado].,10
-Carbonífero,1,Terreno,3,2,[Anfibios] e [Invertebrados] obtienen 2 [Adrenalina] por ronda.,11
-Poción Pequeña,1,Consumible,,2,Aumenta +1 [Salud] a las cartas aliadas en [Campo de Batalla].,12
-Poción Grande,3,Consumible,,4,Aumenta +3 [Salud] a las cartas aliadas en [Campo de Batalla].,13
-Brebaje Energético,2,Consumible,,3,Otorga 3 [Adrenalina] a una carta.,14
-Brebaje Purificador,4,Consumible,,5,Elimina [Problemas de Estado] de todas las cartas aliadas.,15
-Cráter de Chicxulub,4,Terreno,3,5,[Dinosaurios] pierden -2 [Salud]. [Mamíferos] aumentan +2 [Ataque].,16
+Carbonífero,1,Terreno,3,2,[Anfibios] e [Invertebrados] aumentan +2 [Salud] y +3 [Adrenalina].,11
+Poción Pequeña,0,Consumible,,1,Aumenta +1 [Salud] a las cartas aliadas en [Campo de Batalla].,12
+Poción Grande,2,Consumible,,3,Aumenta +3 [Salud] a las cartas aliadas en [Campo de Batalla].,13
+Brebaje Energético,2,Consumible,,3,Otorga 8 [Adrenalina] a una carta.,14
+Brebaje Purificador,3,Consumible,,4,Elimina [Problemas de Estado] de todas las cartas aliadas.,15
+Cráter de Chicxulub,4,Terreno,3,5,[Dinosaurios] pierden -3 [Salud]. [Mamíferos] aumentan +3 [Ataque].,16
+La Gran Mortandad,2,Evento,,3,[Sinápsidos] en el tablero son enviados al [Cementerio]. Aumenta +1 [Salud] y [Ataque] a los [Dinosaurios] por cada carta debilitada.,17
+Migración,0,Evento,,1,Rebaraja y roba 5 cartas.,18
+Cretácico,4,Terreno,3,5,[Dinosaurios] y [Aves] aumentan +2 [Salud] y [Ataque].,19
+Nube de Pólen,0,Terreno,3,1,"[Aéreos] e [Invertebrados] reducen -1 [Daño] recibido, requisito acumulable.",20
+Olfateo,1,Evento,,2,"Busca y roba 2 cartas del mazo, muéstralas y rebaraja tu mazo.",21
+Temporada de Caza,2,Evento,,3,Criaturas de manada aumentan +2 [Salud] y +3 [Ataque].,22
+Jurásico,3,Terreno,3,4,[Dinosaurios] y [Reptiles] obtienen inmunidad a los [Problemas de Estado].,23

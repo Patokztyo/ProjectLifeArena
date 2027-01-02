@@ -15,13 +15,18 @@ const VALIDATORS = {
     placeTamed: a => isIndex(a.tamingIndex, 2) && isZone(a.zone) && isIndex(a.slotIndex, 3),
     placeFirst: a => isIndex(a.handIndex, 12) && isZone(a.zone) && isIndex(a.slotIndex, 3),
     placeTerrain: a => isIndex(a.handIndex, 12),
-    activateUtility: a => isIndex(a.handIndex, 12),
+    activateUtility: a => isIndex(a.handIndex, 12) &&
+        (a.target == null || (["own", "enemy"].includes(a.target.side) && isPlace(a.target))),
     craft: a => typeof a.itemName === "string" && a.itemName.length > 0 && a.itemName.length <= 60 &&
         (a.slotIndex == null || isIndex(a.slotIndex, 3)),
     sacrifice: a => isPlace(a.carrier) && isPlace(a.target),
     activate: a => isPlace(a.carrier),
+    devour: a => a.handIndex === null || isIndex(a.handIndex, 12),
+    search: a => Array.isArray(a.indexes) && a.indexes.length <= 2 &&
+        a.indexes.every(i => Number.isInteger(i) && i >= 0 && i < 500),
     grind: a => ["wood", "stone", "hide"].includes(a.resource),
     move: a => isPlace(a.from) && isPlace(a.to),
+    surrender: () => true,
     endTurn: () => true
 };
 

@@ -61,8 +61,9 @@ export function createRoomManager({ now = Date.now, random = Math.random } = {})
         return { ok: true, room };
     }
 
-    // Un jugador elige su mazo (solo antes de empezar).
-    function setDeck(playerId, deckId) {
+    // Un jugador elige su mazo (solo antes de empezar): uno prearmado (deckId)
+    // o uno personalizado ya limpiado (customDeck).
+    function setDeck(playerId, deckId, customDeck = null) {
 
         const code = roomOf.get(playerId);
         const room = code ? rooms.get(code) : null;
@@ -76,11 +77,18 @@ export function createRoomManager({ now = Date.now, random = Math.random } = {})
             return { ok: false, error: "ALREADY_STARTED" };
         }
 
+        if (customDeck) {
+            player.deckId = "custom";
+            player.customDeck = customDeck;
+            return { ok: true, room };
+        }
+
         if (!DECK_IDS.includes(deckId)) {
             return { ok: false, error: "INVALID_DECK" };
         }
 
         player.deckId = deckId;
+        player.customDeck = null;
 
         return { ok: true, room };
     }
